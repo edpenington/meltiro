@@ -414,17 +414,34 @@ def consumer_problems(bundle):
         transcription, while the label set a citation is validated against
         holds a single entry for both. Refused here rather than worked around,
         because there is no reading of a collapsed pair that is faithful to
-        the bundle. Checked over the crops and the declared exhibits;
-        transcription labels need no separate pass because the format binds
-        every `tables/*.html` stem to a declared exhibit — an alteksto rule
-        this check DEPENDS on rather than merely observes, so a change to it
-        belongs with a change here.
+        the bundle. Checked over the crops, which is one pass over one
+        source: the format binds every `figures/*.png` stem to a declared
+        exhibit and every declared exhibit to a stem, and every
+        `tables/*.html` stem to a declared exhibit — alteksto rules this
+        check DEPENDS on rather than merely observes, so a change to any of
+        them belongs with a change here.
       - text that spells one of the lines this engine writes around a paper
-        (see `meltiro.framing`). Every string a run puts in front of a model
-        is checked: the paper's prose, each supplement's printed title and
-        prose, and every caption, printed footnote and transcription in
-        either. A forged delimiter moves a boundary a role has nothing else
-        to check.
+        (see `meltiro.framing`). A forged delimiter moves a boundary a role
+        has nothing else to check. The sources are `text.md`; `manifest.json`'s
+        title, summary and doi, and its caption and printed footnote for each
+        exhibit; each `tables/*.html` transcription; and, for every
+        supplement, its declared title, its `text.md`, its caption and printed
+        footnote for each exhibit, and each of its transcriptions. A
+        supplement's title is held to one line as well, because it is printed
+        INSIDE a delimiter rather than between two.
+
+    Two things a bundle carries are not covered here, and neither is an
+    oversight. The checker's per-field scaffold delimits with `## ` headings,
+    a second vocabulary this module does not model. And what a model writes is
+    framed by escaping rather than by refusal, because it arrives after any
+    bundle check could run (see `prompt_builder`'s review-output block).
+
+    A bundle's `study_id`, its exhibit labels and its supplement names are
+    interpolated into these lines unchecked, because alteksto holds all three
+    to `^[A-Za-z0-9._-]+$` (`_ID_PATTERN`/`_LABEL_PATTERN` in its `bundle.py`,
+    checked against the installed 0.3.0) and no delimiter character is in that
+    set. That is a rule this DEPENDS on rather than merely observes: a change
+    to the characters those names may hold belongs with a change here.
 
     Returns a list of problem strings, empty when there are none, on
     `alteksto.bundle.validate_bundle`'s terms — every problem, not the first.
@@ -432,7 +449,7 @@ def consumer_problems(bundle):
     problems = []
 
     by_key = {}
-    for label in list(bundle.all_figures()) + list(bundle.all_exhibits()):
+    for label in bundle.all_figures():
         by_key.setdefault(normalise_label(label), set()).add(label)
     for key, labels in sorted(by_key.items()):
         if len(labels) > 1:
@@ -444,21 +461,22 @@ def consumer_problems(bundle):
                 f"other's caption. Rename one of them.")
 
     # A supplement's printed title goes INSIDE a line this engine writes, so
-    # it has to be one line. A title carrying a break becomes two lines, the
-    # second ending in the ` ---` the delimiter's own suffix supplies — a
-    # forgery the title alone never spells and no check of its text could see.
+    # it has to be one line, by the rule `framing` splits a message into lines
+    # with. A title carrying a break becomes two lines, the second ending in
+    # the ` ---` the delimiter's own suffix supplies — a forgery the title
+    # alone never spells and no check of its text could see.
     for name, supplement in bundle.supplements.items():
         if not framing.interpolates_text(supplement.title):
             problems.append(
-                f"supplements.json title for {name!r} spans more than one "
-                f"line. It is printed inside the line that opens the "
-                f"supplement's section, so a break in it moves the boundary "
-                f"the section is read by. Keep the title to one line.")
+                f"supplements.json title for {name!r} is not one line. It is "
+                f"printed inside the line that opens the supplement's "
+                f"section, so a line break in it moves the boundary the "
+                f"section is read by. Keep the title to one line.")
 
-    # `manifest.json`'s own free text. The title and the summary reach the
-    # checker as the study's identity, and the summary is the one a run falls
-    # back to; both were out of this list while the same string was refused in
-    # `text.md`.
+    # `manifest.json`'s own free text belongs on this list for the reason
+    # `text.md` does: the title and the summary reach the checker as the
+    # study's identity, the summary is the one a run falls back to, and the
+    # doi stands in for both where neither is available.
     sources = [("text.md", bundle.text),
                ("manifest.json title", bundle.title),
                ("manifest.json summary", bundle.summary),

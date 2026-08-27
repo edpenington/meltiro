@@ -138,6 +138,19 @@ class TestRecordContext:
         ctx = build_record_context(rel, [])
         assert ctx == "relationship_2"
 
+    def test_a_context_value_that_spans_lines_is_still_one_line(self):
+        # The label goes on a line of the checker's prompt that says which
+        # record is under review, and a context field's value is a model's
+        # string. A break in it would put the rest of the record's identity on
+        # a line of its own, where it reads as something the engine wrote.
+        rel = {"record_id": "relationship_4",
+               "gauge": {"value": "Total\nscore"},
+               "outcome_variable": {"value": "Unplanned\r\n  removal   rate"}}
+        ctx = build_record_context(rel, ["gauge", "outcome_variable"])
+        assert ctx == (
+            "relationship_4 — Total score | Unplanned removal rate")
+        assert ctx.splitlines() == [ctx]
+
 
 class TestUserMessage:
     def test_study_field_text_sourced(self, synthetic_template,

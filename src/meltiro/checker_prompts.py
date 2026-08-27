@@ -305,6 +305,13 @@ def build_record_context(record, context_vars):
     Durability Scale 9 (WDS-9) | Total score | Unplanned removal rate`);
     missing/empty components are skipped. With no context fields (an empty
     list, or none populated) the bare record id is returned.
+
+    One line is a promise the label KEEPS: a field's value is a model's
+    string, so every run of whitespace in the finished label — a line break
+    included — is collapsed to a single space. The label sits on a line of the
+    checker's prompt that says which record is under review, and a break in it
+    would put the rest of the record's identity on a line of its own, reading
+    as something the engine wrote.
     """
     record_id = record.get("record_id") or _NO_RECORD_ID
     parts = []
@@ -316,9 +323,8 @@ def build_record_context(record, context_vars):
         if not s:
             continue
         parts.append(s)
-    if not parts:
-        return record_id
-    return f"{record_id} — {' | '.join(parts)}"
+    label = f"{record_id} — {' | '.join(parts)}" if parts else record_id
+    return " ".join(label.split())
 
 
 def _render_extraction_instruction_block(field_spec):
