@@ -96,7 +96,12 @@ def checker_trigger_orch(template, extraction_record, *,
     orch.image_notes = {}
     orch.image_tables = {}
     orch.image_figures = {}
-    orch.bundle = SimpleNamespace(figures={}, tables={})
+    # The bundle, as this path reads it: the study's identity, for the context
+    # a check carries. Its crops and transcriptions reach a check through the
+    # four `image_*` maps above, so a stub carrying them here would stand for
+    # nothing.
+    orch.bundle = SimpleNamespace(
+        title="A synthetic study", doi=None, summary="Summary: ctx")
     orch.config = SimpleNamespace(partials_dir="/unused")
     orch.checker_config = SimpleNamespace(
         checker_model="claude-sonnet-4-6", context_chars=0)

@@ -233,6 +233,17 @@ class TestExtractDryRun:
         assert (report / "attached_exhibits.txt").exists()
         assert (report / "checker_system.md").exists()
         assert (report / "review_system.md").exists()
+        # And the REVIEWER's user message, on the extractor's terms: in full
+        # on disk and in full on stdout. It is the other half of what a run
+        # with the reviewer on spends its input tokens on, and nothing opened
+        # the file, so the two could say different things.
+        review_message = (report / "review_user_message.md").read_text(
+            encoding="utf-8")
+        assert paper_text in review_message
+        printed = out.split(
+            "=== REVIEW USER MESSAGE (image blocks as their labels) ===")[1]
+        printed = printed.split("\n=== ")[0]
+        assert printed.strip() == review_message.strip()
 
     def test_dry_run_previews_the_exhibits_as_a_role_is_shown_them(
             self, tmp_path, config_dir, bundle_minimal_dir, capsys):

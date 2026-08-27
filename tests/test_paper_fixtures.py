@@ -479,8 +479,6 @@ class TestCliDryRunOverRealBundle:
         assert "=== SYSTEM MESSAGE ===" in out
         report = out_dir / "syn-degradation" / "dry_run"
         assert (report / "extractor_system.md").exists()
-        # A figure-less bundle still renders an (empty) exhibit file, and
-        # no session is created.
         # A study supplying no crops gets no exhibit manifest: an absent
         # file says nothing was attached, where an empty one reads as a
         # report that failed to write.

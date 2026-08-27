@@ -28,7 +28,8 @@ import shutil
 import pytest
 from alteksto.bundle import validate_bundle
 
-from meltiro.bundle import load_bundle, read_transcription
+from meltiro.bundle import (
+    load_bundle, normalise_label, read_transcription)
 from meltiro.checker_prompts import build_checker_system_text
 from meltiro.errors import BundleError
 from meltiro.config_bundle import load_config_bundle
@@ -462,6 +463,22 @@ class TestTheDryRunPreviewIsTheMessage:
         for axis, value in expected.items():
             assert fps[axis] == value, (
                 f"the preview's {axis} is not the one a run would record")
+
+        # And it MOVED. The comparison above is two calls of one function, so
+        # it holds whatever that function reports; what a reader of this
+        # preview wants to know is whether the supplementary material changed
+        # the input's identity, which needs a bundle without it to compare to.
+        bare = tmp_path / "unsupplemented"
+        shutil.copytree(bundle_supplemented_dir, bare)
+        (bare / "supplements.json").unlink()
+        shutil.rmtree(bare / "supplements")
+        without = bundle_fingerprint(load_bundle(bare))
+        assert fps["supplements_fp"] != without["supplements_fp"]
+        assert fps["bundle_fp"] != without["bundle_fp"]
+        # The article's own axes did not move with it, which is the split the
+        # separate component exists for.
+        assert fps["text_fp"] == without["text_fp"]
+        assert fps["manifest_fp"] == without["manifest_fp"]
 
 
 class TestEveryRoleIsSentEveryOne:
@@ -965,7 +982,26 @@ class TestSeveralSupplements:
                     if b.get("type") == "image"]
         assert len(attached) == len(bundle.all_figures()) == 4
         assert orch.dispatcher.image_labels == {
-            label.lower() for label in bundle.all_figures()}
+            normalise_label(label) for label in bundle.all_figures()}
+
+    def test_the_merged_maps_enumerate_by_label(self, multi):
+        """`_merged`'s sort, on the only bundle that can see it.
+
+        The declaration order, the directory order and the label order are
+        three different orders here, so a merge that kept any of the first two
+        fails. On a one-supplement bundle every order is the same order, which
+        is why dropping the sort passed.
+        """
+        bundle = load_bundle(multi)
+        assert list(bundle.all_figures()) == [
+            "alpha_table_01", "supplement_a_table_01", "table_01",
+            "zeta_table_01"]
+        # Every merged map, so one of them cannot enumerate differently from
+        # the rest and put a caption beside the wrong crop.
+        for name in ("all_figures", "all_figure_bytes", "all_exhibits",
+                     "all_exhibit_notes", "all_tables"):
+            merged = getattr(bundle, name)()
+            assert list(merged) == sorted(merged), name
 
 
 class TestTheBriefingOffersOnlyRoutesThatValidate:
@@ -1049,30 +1085,13 @@ class TestTheRightCropReachesTheRightPlace:
         orch.prepare_new_session()
         return orch
 
-    @staticmethod
-    def _attached(blocks):
-        """`{label: bytes}` for the crops a message actually carries.
-
-        The label is read off the `[label]` block above each image, so the
-        pairing is the one a role makes rather than the one the code asserts.
-        """
-        import base64
-
-        attached = {}
-        for index, block in enumerate(blocks):
-            if block.get("type") != "image":
-                continue
-            above = blocks[index - 1]["text"]
-            label = above[1:above.index("]")]
-            attached[label] = base64.b64decode(block["source"]["data"])
-        return attached
-
     def test_each_message_block_carries_its_own_crops_bytes(
-            self, config_dir, bundle_supplemented_dir, tmp_path):
+            self, config_dir, bundle_supplemented_dir, tmp_path,
+            attached_crops):
         bundle = load_bundle(bundle_supplemented_dir)
         orch = self._orch(config_dir, bundle_supplemented_dir,
                           tmp_path / "runs")
-        attached = self._attached(orch.messages[0]["content"])
+        attached = dict(attached_crops(orch.messages[0]["content"]))
         expected = {label: path.read_bytes()
                     for label, path in bundle.all_figures().items()}
         assert attached == expected
@@ -1081,18 +1100,20 @@ class TestTheRightCropReachesTheRightPlace:
         assert len(set(expected.values())) == 2
 
     def test_the_reviewer_gets_the_same_bytes(
-            self, config_dir, bundle_supplemented_dir, tmp_path):
+            self, config_dir, bundle_supplemented_dir, tmp_path,
+            attached_crops):
         bundle = load_bundle(bundle_supplemented_dir)
         orch = self._orch(config_dir, bundle_supplemented_dir,
                           tmp_path / "runs")
         blocks, _ = orch._review_message({"study": {}})
-        assert self._attached(blocks) == {
+        assert dict(attached_crops(blocks)) == {
             label: path.read_bytes()
             for label, path in bundle.all_figures().items()}
 
     @pytest.mark.parametrize("label", ["table_01", "supplement_a_table_01"])
     def test_the_checker_gets_that_exhibits_crop_footnote_and_content(
-            self, config_dir, bundle_supplemented_dir, tmp_path, label):
+            self, config_dir, bundle_supplemented_dir, tmp_path, label,
+            attached_crops):
         from meltiro.extraction_record import ExtractionRecord
 
         bundle = load_bundle(bundle_supplemented_dir)
@@ -1106,7 +1127,7 @@ class TestTheRightCropReachesTheRightPlace:
         calls, _ = orch._build_checker_calls(["study.sample_size"])
         blocks = calls[0]["user_message_blocks"]
 
-        assert self._attached(blocks) == {
+        assert dict(attached_crops(blocks)) == {
             label: bundle.all_figures()[label].read_bytes()}
         # The footnote and the content of THAT exhibit, identified by the part
         # that differs between the two documents rather than by their shared
@@ -1455,28 +1476,17 @@ class TestTheManifestIsTheMessagesOwnSequence:
             dry_run=True)
         return previewer.dry_run_report()
 
-    @staticmethod
-    def _message_image_labels(blocks):
-        """The labels the message attaches, read off the block above each
-        image — the pairing a role makes, not the one the code asserts."""
-        labels = []
-        for index, block in enumerate(blocks):
-            if block.get("type") != "image":
-                continue
-            above = blocks[index - 1]["text"]
-            labels.append(above[1:above.index("]")])
-        return labels
-
     def test_the_manifest_names_them_in_the_messages_order(
-            self, config_dir, bundle_supplemented_dir, tmp_path, capsys):
+            self, config_dir, bundle_supplemented_dir, tmp_path, capsys,
+            attached_crops):
         report = self._report(config_dir, bundle_supplemented_dir,
                               tmp_path / "preview")
         capsys.readouterr()
         # The article's crop is attached first and sorts SECOND, so a manifest
         # built by sorting cannot pass this.
-        from_message = self._message_image_labels(
+        from_message = [label for label, _ in attached_crops(
             build_initial_user_blocks(
-                *self._inputs(bundle_supplemented_dir)))
+                *self._inputs(bundle_supplemented_dir)))]
         assert from_message == ["table_01", "supplement_a_table_01"]
         assert [entry[entry.index("[") + 1:entry.index("]")]
                 for entry in report["attached_exhibits"]] == from_message
