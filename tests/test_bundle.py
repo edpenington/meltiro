@@ -164,7 +164,7 @@ class TestLoadBundle:
         assert b.exhibits["table_01"].startswith("Table 1.")
         assert b.exhibit_notes["table_01"].startswith("CI, confidence")
 
-    def test_the_notes_map_is_the_one_field_with_a_default(self):
+    def test_the_notes_map_defaults_to_empty(self):
         # `PaperBundle` is on the library surface, so a consumer constructs
         # one: a test fake, a fixture, a bundle assembled in memory. A
         # footnote map every such caller has to pass would make "this paper's
@@ -172,7 +172,8 @@ class TestLoadBundle:
         # that is simply true.
         bundle = PaperBundle(
             root=Path("/nowhere"), study_id="x", title="T", doi=None,
-            summary=None, text="Methods.", figures={}, exhibits={})
+            summary=None, text="Methods.", figures={}, figure_bytes={},
+            exhibits={})
         assert bundle.exhibit_notes == {}
 
     def test_frozen(self, bundle_minimal_dir):

@@ -94,6 +94,18 @@ def _engine_label(meltiro_v, direktoro_v):
             f"{direktoro_v or '(absent)'}")
 
 
+def _and_list(names):
+    """Several names in one English sentence: `a`, `a and b`, `a, b and c`.
+
+    A refusal is read by an operator, so the axes it names are joined the way
+    a sentence joins them. One definition, used wherever a message lists them.
+    """
+    names = list(names)
+    if len(names) < 2:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def _drift_axis(meta):
     """Which axis moved, for the message a refused resume carries.
 
@@ -288,9 +300,10 @@ class Session:
     def log_api_call(self, call_type, request_kwargs, response, **extra):
         """Capture one API call verbatim. Image bytes in request messages
         are redacted to {image_ref, sha256, byte_length} stubs; the
-        canonical bytes live in the paper bundle's figures. Their hashes
-        are captured separately on the session at start time (see
-        capture_image_hashes), so the transcript can flag drift.
+        canonical bytes live in the paper bundle's figures, and the session
+        records a digest of each crop the run attached (see
+        capture_image_hashes). Both digests are taken of the bytes the bundle
+        read once, so a stub here names the crop that record names.
 
         The wire log is the one artefact only `--diagnostics full` keeps. At
         the lower levels this returns without writing, so `api_calls.jsonl`
@@ -324,23 +337,22 @@ class Session:
         self._api_writer.write(entry)
 
     def capture_image_hashes(self, attached):
-        """At session start, sha256 every crop the run ATTACHED, so
-        re-cropping afterwards is detectable. `attached` is
+        """At session start, sha256 every crop the run ATTACHED. `attached` is
         `{label: png_bytes}` — the bytes already in the message. Stored in
         meta as `image_hashes: {label: {sha256, byte_length}}`.
 
-        The bytes, not the paths, because this record is what the wire log's
-        per-image digests are compared against (`api_logger`): a second read
-        of the directory would describe a later moment than the message did,
-        and a crop replaced between construction and session start would make
-        the two disagree while both were honestly computed. `figures_fp` reads
-        the directory on purpose — it is the paper's identity on disk — and
-        the pair is then two statements rather than one made twice.
+        This is the record of WHICH IMAGES THE ROLES WERE SENT. The bytes come
+        from the bundle's one read of each crop, and so do the messages and
+        `figures_fp`, so a reader of a finished run has one statement about
+        each crop rather than several taken at different moments. It is what
+        lets a report name the exact image a cited exhibit was, after the
+        directory it came out of has moved on.
+
+        Through `fingerprint.figure_hashes`, the recipe `bundle_fingerprint`
+        digests the same bytes with, so the per-crop digests a run reports and
+        the digests its axes carry are the same numbers.
         """
-        self.meta["image_hashes"] = {
-            label: {"sha256": hashlib.sha256(data).hexdigest(),
-                    "byte_length": len(data)}
-            for label, data in sorted(attached.items())}
+        self.meta["image_hashes"] = figure_hashes(attached)
         self.write_meta()
 
     def capture_bundle_fingerprint(self, bundle):
@@ -762,7 +774,8 @@ class Session:
             # axis that also moved rather than dropping it — the two facts are
             # both true and only one of them has a fix.
             if unrecorded:
-                named = ", ".join(unrecorded)
+                named = _and_list(unrecorded)
+                one = len(unrecorded) == 1
                 also = ""
                 if moved:
                     also = (
@@ -774,8 +787,9 @@ class Session:
                         + ".")
                 raise ResumeRefused(
                     f"this session records no {named}, so whether the paper "
-                    f"is the one it started against cannot be settled: those "
-                    f"axes were not written when it began."
+                    f"is the one it started against cannot be settled: "
+                    + ("that axis was" if one else "those axes were")
+                    + " not written when it began."
                     + (" The axes it does record all match." if not moved
                        else "")
                     + also

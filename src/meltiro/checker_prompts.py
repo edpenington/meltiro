@@ -546,11 +546,12 @@ def _render_evidence_block(evidence, image_labels, paper_text=None,
                     "Image references (cropped images attached below): "
                     + ", ".join(f"`{img}`" for img in valid_imgs)
                 )
-        # The labels AS THE EVIDENCE SPELLS THEM. The lookup that finds each
-        # crop normalises (see `_attach_image_block`), so lower-casing here
-        # only changes what the label block PRINTS — and printing
-        # `[table_01]` under an evidence line that says `Table_01` puts two
-        # spellings of one label in one message.
+        # The labels AS THE EVIDENCE SPELLS THEM. Both sides of the lookup
+        # that finds each crop go through `normalise_label` (see
+        # `_attach_image_block`), so the spelling here only changes what the
+        # label block PRINTS — and printing `[table_01]` above an evidence
+        # line that says `Table_01` puts two spellings of one label in one
+        # message.
         return (_join_sections(sections) or "(no evidence provided)",
                 list(valid_imgs))
 
@@ -602,26 +603,30 @@ def _image_label_block(label, notes=None, tables=None):
 
 
 def _attach_image_block(label, figures):
-    """Read the cropped PNG for an image-cited field from the paper
-    bundle's `figures` map (label -> Path) and return an image content block.
-    Lookup is case-insensitive so it tolerates the checker's lower-cased
-    label. Returns None if the label isn't in the map or the file is missing
-    (caller decides how to surface that)."""
+    """The image content block for one image-cited field's crop.
+
+    `figures` is the whole bundle's `label -> png_bytes` map, carrying the
+    bytes `load_bundle` read, so the crop the checker is sent under a label is
+    the crop the extractor was shown under it.
+
+    Both sides of the lookup go through `normalise_label`, which is what a
+    label MEANS here: a model writes one as it reads it, and the evidence line
+    the checker is answering may spell `Table_01` where the manifest declares
+    `table_01`. Returns None for a label the bundle has no crop for, which
+    the caller renders as an attachment it simply does not make.
+    """
     if not figures:
         return None
-    lookup = {str(k).lower(): v for k, v in figures.items()}
-    png_path = lookup.get(str(label).lower())
-    if png_path is None:
-        return None
-    png_path = Path(png_path)
-    if not png_path.exists():
+    lookup = {normalise_label(k): v for k, v in figures.items()}
+    png_bytes = lookup.get(normalise_label(label))
+    if png_bytes is None:
         return None
     return {
         "type": "image",
         "source": {
             "type": "base64",
             "media_type": "image/png",
-            "data": base64.b64encode(png_path.read_bytes()).decode("ascii"),
+            "data": base64.b64encode(png_bytes).decode("ascii"),
         },
     }
 
@@ -660,8 +665,9 @@ def build_checker_user_message(
             (`ConfigBundle.partials_dir`). The scaffold comes from the engine
             prompt `checker_user`, and this is where a bundle's override of
             it is read from.
-        figures: the paper bundle's figures map (label -> png Path). Used
-            to attach the cropped PNG for image-cited evidence.
+        figures: the whole bundle's crops (label -> png bytes, as
+            `PaperBundle.all_figure_bytes` read them). Used to attach the
+            cropped PNG for image-cited evidence.
         exhibit_notes: label -> footnote map (`PaperBundle.exhibit_notes`),
             rendered under the label of each attached crop that prints one.
         exhibit_tables: label -> transcription markup, rendered under the

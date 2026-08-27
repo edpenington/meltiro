@@ -1,12 +1,13 @@
 """Two invariants nothing else would notice breaking.
 
-The first is a SEAM: meltiro hashes a figure's bytes to record what the paper
-supplied, and direktoro hashes the same bytes to stub them out of the wire log.
-The transcript renderer compares the two digests to report a figure re-cropped
-after the run, and that comparison is only meaningful while both sides hash the
-same bytes the same way. Neither package's tests can see the other's recipe, so
-the equality is asserted here, where both are importable — this repo owns the
-seam because it is the one that reads across it.
+The first is a SEAM: meltiro hashes a figure's bytes to record which crop each
+role was sent, and direktoro hashes the same bytes to stub them out of the wire
+log. A reader following an attachment in `api_calls.jsonl` back to the labelled
+crop in `meta.image_hashes` is matching one digest against the other, which
+works only while both sides hash the same bytes the same way. Neither package's
+tests can see the other's recipe, so the equality is asserted here, where both
+are importable — this repo owns the seam because it is the one that reads
+across it.
 
 The second is an ORDERING. A paper bundle's figures are sorted by label at load
 and hashed as sorted `(label, sha256)` pairs, and both sorts are load-bearing:
@@ -24,7 +25,7 @@ import shutil
 import pytest
 
 from direktoro import redact_messages
-from meltiro.bundle import load_bundle
+from meltiro.bundle import load_bundle, read_crops
 from meltiro.fingerprint import bundle_fingerprint, figure_hashes
 
 
@@ -45,10 +46,10 @@ class TestTheFigureDigestSeamHolds:
     produce the SAME digest for the same bytes.
 
     `Session.capture_image_hashes` records the first at session start; the wire
-    log carries the second on every call that sent the image. The transcript
-    renderer flags drift by comparing them, so two recipes that diverged would
-    make every figure look re-cropped — or, worse, agree by accident today and
-    stop agreeing on an upgrade nobody connected to this."""
+    log carries the second on every call that sent the image. Both describe one
+    crop, so two recipes that diverged would leave a reader unable to tell
+    which labelled exhibit a call's attachment was — or, worse, agree by
+    accident today and stop agreeing on an upgrade nobody connected to this."""
 
     def _direktoro_digest(self, raw):
         """The sha256 direktoro puts in an `image_ref`, through its own path.
@@ -79,7 +80,7 @@ class TestTheFigureDigestSeamHolds:
         path = tmp_path / "table_01.png"
         path.write_bytes(_PNG)
 
-        mine = figure_hashes([path])["table_01"]
+        mine = figure_hashes(read_crops({"table_01": path}))["table_01"]
         theirs = self._direktoro_digest(_PNG)
 
         assert mine["sha256"] == theirs["sha256"]
@@ -92,7 +93,8 @@ class TestTheFigureDigestSeamHolds:
         path = tmp_path / "figure_09.png"
         path.write_bytes(other)
 
-        assert figure_hashes([path])["figure_09"]["sha256"] == \
+        assert figure_hashes(read_crops({"figure_09": path}))[
+            "figure_09"]["sha256"] == \
             self._direktoro_digest(other)["sha256"]
 
     def test_the_recipe_is_a_plain_sha256_of_the_file_bytes(self, tmp_path):
@@ -101,8 +103,8 @@ class TestTheFigureDigestSeamHolds:
         # equality above reproducible by a third party holding the PNG.
         path = tmp_path / "table_02.png"
         path.write_bytes(_PNG)
-        assert figure_hashes([path])["table_02"]["sha256"] == \
-            hashlib.sha256(_PNG).hexdigest()
+        assert figure_hashes(read_crops({"table_02": path}))[
+            "table_02"]["sha256"] == hashlib.sha256(_PNG).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -146,11 +148,12 @@ class TestFiguresAreOrderedByLabel:
     def test_the_loaded_bundle_orders_figures_by_label(
             self, out_of_order_bundle):
         # `bundle.py`'s sort. Dicts preserve insertion order, so this order IS
-        # what every consumer iterating `bundle.figures` sees — the prompt
-        # builder's image blocks among them.
+        # what every consumer iterating the bundle's crops sees — the prompt
+        # builder's image blocks among them, which walk `figure_bytes`.
         path, labels = out_of_order_bundle
         bundle = load_bundle(path)
         assert list(bundle.figures) == sorted(labels)
+        assert list(bundle.figure_bytes) == sorted(labels)
         assert list(bundle.figures) != labels, (
             "the fixture must present the labels out of order, or this test "
             "passes with the sort removed")
@@ -178,9 +181,10 @@ class TestFiguresAreOrderedByLabel:
         shuffled = type(bundle)(
             **{**{f.name: getattr(bundle, f.name)
                   for f in bundle.__dataclass_fields__.values()},
-               "figures": {label: bundle.figures[label]
-                           for label in reversed(list(bundle.figures))}})
-        assert list(shuffled.figures) != list(bundle.figures)
+               "figure_bytes": {
+                   label: bundle.figure_bytes[label]
+                   for label in reversed(list(bundle.figure_bytes))}})
+        assert list(shuffled.figure_bytes) != list(bundle.figure_bytes)
         assert bundle_fingerprint(shuffled)["figures_fp"] == as_loaded
 
     def test_the_fingerprint_still_moves_when_a_figure_moves(

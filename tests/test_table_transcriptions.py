@@ -138,7 +138,7 @@ class TestItReachesEveryRoleVerbatim:
             identity_context="Summary: ctx",
             image_labels={"table_01"},
             partials_dir=config_dir / "prompts" / "partials",
-            figures=transcribed.figures,
+            figures=transcribed.figure_bytes,
             exhibit_notes=transcribed.exhibit_notes,
             exhibit_tables={"table_01": markup},
         )

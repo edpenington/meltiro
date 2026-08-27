@@ -79,29 +79,26 @@ def canonical_json(payload):
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
-def figure_hashes(figure_paths):
+def figure_hashes(figures):
     """`{label: {"sha256", "byte_length"}}` over a paper bundle's cropped
-    figures.
+    figures, in label order.
 
-    The label is the file's stem — what the manifest declares and what the
-    extractor cites as `<img>label</img>`. One recipe shared by
-    `Session.capture_image_hashes` and `bundle_fingerprint`, so the digests a
-    run reports and the digests it fingerprints are the same numbers.
+    `figures` is `{label: png_bytes}` — `PaperBundle.figure_bytes` or the
+    slice of it a message attached. The label is what the manifest declares
+    and what a model cites as `<img>label</img>`.
 
-    An unreadable path is skipped: a record of the readable crops beats none.
+    One recipe shared by `Session.capture_image_hashes` and
+    `bundle_fingerprint`, over bytes the bundle read once, so the digests a
+    run reports and the digests it fingerprints are the same numbers taken of
+    the same images.
     """
-    hashes = {}
-    for path in figure_paths:
-        path = Path(path)
-        try:
-            raw = path.read_bytes()
-        except OSError:
-            continue
-        hashes[path.stem] = {
-            "sha256": hashlib.sha256(raw).hexdigest(),
-            "byte_length": len(raw),
+    return {
+        label: {
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "byte_length": len(data),
         }
-    return hashes
+        for label, data in sorted(figures.items())
+    }
 
 
 def tool_set_hash(tools):
@@ -512,10 +509,10 @@ def bundle_fingerprint(bundle):
 
     Returns the six self-prefixed values a run records, as a dict:
 
-      - `text_fp`: SHA-256 of the ARTICLE's `text.md`. Every role is also
-        shown each supplement's prose, which rides in `supplements_fp`: the
-        split is what lets a consumer identify the paper by the article's own
-        bytes.
+      - `text_fp`: SHA-256 of the ARTICLE's `text.md` as the loader decoded
+        it, which is the string every role is shown. Every role is also shown
+        each supplement's prose, which rides in `supplements_fp`: the split is
+        what lets a consumer identify the paper by the article's own text.
       - `figures_fp`: SHA-256 over the ARTICLE's cropped figures as sorted
         `(label, sha256-of-bytes)` pairs, so a re-crop, a swapped image or a
         renamed label all move it. A bundle with no figures folds in the
@@ -550,15 +547,23 @@ def bundle_fingerprint(bundle):
     `run_fp`. The paper is the run's INPUT; the pair (`run_fp`, `bundle_fp`)
     is the whole of what was asked of what.
 
-    Computed at session start, from the loaded bundle, and written to
-    `run.json` and the run-log row (see `Session.capture_bundle_fingerprint`).
+    Computed from the loaded bundle. `text_fp`, `figures_fp` and
+    `supplements_fp`' crops are taken from what `load_bundle` read, so the
+    axes name the material the messages of this run actually carry rather
+    than a second reading of the directory. The values go in with the
+    session's first write (`Session.create`, `paper_axes=`) and onto the
+    run-log row.
     """
     root = Path(bundle.root)
-    text_fp = "text_fp:" + hashlib.sha256(
-        (root / "text.md").read_bytes()).hexdigest()
+    # The article's text AS LOADED, which is the string every role is shown.
+    # Hashing the file's raw bytes instead would move the paper's identity —
+    # and refuse a resume — for a change no role can see, because the loader
+    # decodes line endings and the message carries what it decoded.
+    text_fp = "text_fp:" + _sha256(bundle.text)
 
-    digests = figure_hashes(bundle.figures.values())
-    pairs = sorted((label, digests[label]["sha256"]) for label in digests)
+    # The crops as the bundle read them, which is what the messages carry and
+    # what the session's per-crop digests record (`bundle.read_crops`).
+    pairs = _label_digests(bundle.figure_bytes)
     figures_fp = "figures_fp:" + _sha256(
         canonical_json(pairs) if pairs else ABSENT_STAGE)
 
@@ -625,16 +630,16 @@ def _supplement_payload(bundle):
                      if supplement.text is not None else None),
             "exhibits": sorted(supplement.exhibits.items()),
             "exhibit_notes": sorted(supplement.exhibit_notes.items()),
-            "figures": _label_digests(supplement.figures),
+            "figures": _label_digests(supplement.figure_bytes),
             "tables": _transcription_digests(supplement.tables),
         })
     return entries
 
 
-def _label_digests(paths):
-    """Sorted `(label, sha256)` pairs for one map of label -> path."""
-    digests = figure_hashes(paths.values())
-    return sorted((label, digests[label]["sha256"]) for label in digests)
+def _label_digests(figures):
+    """Sorted `(label, sha256)` pairs for one map of label -> crop bytes."""
+    return sorted((label, digest["sha256"])
+                  for label, digest in figure_hashes(figures).items())
 
 
 def _transcription_digests(paths):

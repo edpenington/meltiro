@@ -272,3 +272,32 @@ def _rendered_user_message(study_id, paper_text, image_labels,
 def rendered_user_message():
     """The helper above, as the fixture these tests take it by."""
     return _rendered_user_message
+
+
+def _attached_crops(blocks):
+    """The crops a message carries: `(label, bytes)` pairs, in the order the
+    message attaches them.
+
+    Read OFF THE MESSAGE — the label from the `[label]` block above each image
+    block, the bytes from the image block itself — so it is the pairing a role
+    makes rather than the one the code that built the message asserts. Derived
+    instead from the maps a message was built out of, it would compare
+    production with itself, and a run resolving every label to one crop would
+    satisfy it.
+    """
+    import base64
+
+    pairs = []
+    for index, block in enumerate(blocks):
+        if block.get("type") != "image":
+            continue
+        above = blocks[index - 1]["text"]
+        pairs.append((above[1:above.index("]")],
+                      base64.b64decode(block["source"]["data"])))
+    return pairs
+
+
+@pytest.fixture
+def attached_crops():
+    """The helper above, as the fixture these tests take it by."""
+    return _attached_crops

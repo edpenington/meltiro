@@ -207,12 +207,10 @@ class TestUserMessage:
         assert "second quote" in text
         assert "third quote" in text
 
-    def test_image_sourced_attaches_image(self, synthetic_template, tmp_path,
+    def test_image_sourced_attaches_image(self, synthetic_template,
                                           checker_partials_dir):
-        # Set up a fake figure file and pass it via the bundle figures map.
+        # The crop as the bundle read it, passed in the map a run holds.
         png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
-        table_png = tmp_path / "table_02.png"
-        table_png.write_bytes(png_bytes)
 
         spec = _spec_from_template(
             synthetic_template, "record_fields", "effect_size")
@@ -227,7 +225,7 @@ class TestUserMessage:
             identity_context="WDS-9 | Unplanned removal",
             image_labels={"table_02"},
             partials_dir=checker_partials_dir,
-            figures={"table_02": table_png},
+            figures={"table_02": png_bytes},
         )
         # Two prefixed blocks (label + image) before the text.
         assert any(b.get("type") == "image" for b in blocks)

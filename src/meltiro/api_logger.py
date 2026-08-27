@@ -17,12 +17,14 @@ The ONLY redaction is for inbound image content blocks: the model's
 input messages contain base64-encoded PNG bytes (large, and identical
 to the paper bundle's cropped figures). To avoid duplicating image bytes
 per call, those blocks are replaced with an
-`image_ref` carrying `media_type`, `sha256`, and `byte_length`. The
-hashes match the per-session `image_hashes` captured at session start,
-so the transcript renderer can detect drift if a figure is re-cropped
-after the run. Which block shapes carry image bytes on which wire is
-direktoro's knowledge, so the redactors are imported from there; what this
-module owns is the entry envelope, the file, and the lock around it.
+`image_ref` carrying `media_type`, `sha256`, and `byte_length`. Those
+digests and the per-session `image_hashes` are taken of one thing — the
+crop's bytes as the bundle read them — so a stub in this file and the
+session's record of what the roles were sent name the same image, and a
+reader can follow a call's attachment back to the labelled crop.
+Which block shapes carry image bytes on which wire is direktoro's knowledge,
+so the redactors are imported from there; what this module owns is the entry
+envelope, the file, and the lock around it.
 
 Response content blocks never contain images (the model emits text and
 tool_use only), so no response redaction is required.

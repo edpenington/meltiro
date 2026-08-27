@@ -581,6 +581,58 @@ class TestItReadsStartToFinish:
         for note in recorded_notes:
             assert note in figures
 
+    def test_2_6_says_whether_each_exhibit_rode_with_its_content_as_text(
+            self, config_dir, bundle_minimal_dir, bundle_supplemented_dir,
+            tmp_path, monkeypatch):
+        """The one question the `transcribed` flag exists to answer.
+
+        A cell a reader is checking was either read as text or resolved off
+        pixels, and after the run the record is the only place that says
+        which. Both answers are asserted, on two bundles, because a column
+        that always prints one of them answers nothing.
+        """
+        def figures_section(bundle_dir, name):
+            orch = _orch(config_dir, bundle_dir, tmp_path / name)
+            orch.prepare_new_session()
+            return _between(render_transcript(orch.session.session_dir),
+                            "### 2.6 The figures", "### 2.7 ")
+
+        transcribed = figures_section(bundle_supplemented_dir, "with-tables")
+        assert "| Content as text |" in transcribed
+        # The bundle transcribes both of its exhibits, so both cells say yes.
+        for label in ("table_01", "supplement_a_table_01"):
+            row = next(line for line in transcribed.splitlines()
+                       if line.startswith(f"| `{label}`"))
+            assert "| yes |" in row, label
+
+        # And a bundle that transcribes nothing says so, in the same column.
+        bare = figures_section(bundle_minimal_dir, "no-tables")
+        assert "| Content as text |" in bare
+        row = next(line for line in bare.splitlines()
+                   if line.startswith("| `table_01`"))
+        assert "| no |" in row
+
+    def test_2_6_gives_the_one_reason_a_run_attaches_no_figures(
+            self, config_dir, bundle_unicode_dir, tmp_path):
+        """A paper supplying no crops, and the sentence a reader is given.
+
+        It is the whole of what section 2.6 says for such a run, so it has to
+        carry the reason as well as the fact: every role in a run reads the
+        paper's exhibits, and a run whose model cannot is refused before it
+        starts, so a bundle supplying none is the only way here.
+        """
+        orch = _orch(config_dir, bundle_unicode_dir, tmp_path / "runs")
+        orch.prepare_new_session()
+        figures = _between(render_transcript(orch.session.session_dir),
+                           "### 2.6 The figures", "### 2.7 ")
+        assert (
+            "No figures were attached to the extractor's prompt: the paper "
+            "bundle supplies none. Every role in a run reads the paper's "
+            "exhibits, so a run configured with a model that cannot is "
+            "refused before it starts — there is no other reason this section "
+            "can be empty."
+        ) in figures
+
     def test_2_6_tells_no_footnote_apart_from_no_footnotes_recorded(
             self, session):
         """A footnote is optional in the format, so its absence has two

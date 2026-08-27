@@ -151,6 +151,28 @@ class TestAnAxisTheSessionNeverRecorded:
         meta_path.write_text(json.dumps(meta), encoding="utf-8")
         return session_dir
 
+    @pytest.mark.parametrize("axes, named, verb", [
+        (["tables_fp"], "no tables_fp,", "that axis was not written"),
+        (["tables_fp", "supplements_fp"],
+         "no tables_fp and supplements_fp,", "those axes were not written"),
+        (["text_fp", "tables_fp", "supplements_fp"],
+         "no text_fp, tables_fp and supplements_fp,",
+         "those axes were not written"),
+    ])
+    def test_the_axes_are_named_in_a_sentence(
+            self, config_dir, paper, tmp_path, axes, named, verb):
+        # An operator reads this, so the list is joined the way a sentence
+        # joins one and the verb agrees with it.
+        out = tmp_path / "runs"
+        session_dir = self._paused_without(config_dir, paper, out, axes)
+
+        orch = _orch(config_dir, paper, out)
+        with pytest.raises(ResumeRefused) as caught:
+            orch.resume_session(session_dir)
+        message = str(caught.value)
+        assert named in message
+        assert verb in message
+
     @pytest.mark.parametrize("axes", [
         ["tables_fp"], ["supplements_fp"], ["tables_fp", "supplements_fp"]])
     def test_it_is_named_as_unsettled_rather_than_moved(

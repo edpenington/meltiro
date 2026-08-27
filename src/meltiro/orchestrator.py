@@ -354,11 +354,11 @@ class Orchestrator:
         # (label, png_bytes) list the prompt builders consume; image_labels
         # is the lower-cased stem set used for image-citation matching.
         self.paper_text = bundle.text
-        # The ARTICLE's crops, in label order. A supplement's are attached in
-        # its own section rather than here (see `self.supplements`), because
-        # the message has to say which document an exhibit came out of.
-        self.figures = [(label, path.read_bytes())
-                        for label, path in bundle.figures.items()]
+        # The ARTICLE's crops, in label order, as the bundle read them. A
+        # supplement's are attached in its own section rather than here (see
+        # `self.supplements`), because the message has to say which document
+        # an exhibit came out of.
+        self.figures = list(bundle.figure_bytes.items())
         # The maps below are the WHOLE bundle's, article and supplements
         # together. A label is unique across a bundle by the format's own
         # rule, so one flat map resolves any citation without ambiguity, and
@@ -369,8 +369,7 @@ class Orchestrator:
         #
         # Normalise exactly as the tool dispatcher does (strip + lower) so
         # image-citation matching agrees on both sides.
-        self.image_labels = {normalise_label(label)
-                             for label in bundle.all_figures()}
+        self.image_labels = bundle.citable_labels()
         # Exhibit captions, keyed the same normalised way. Paper input, like
         # the labels: rides in the prompts, and in no fingerprint (prompt_hash
         # and review_fp render an empty label list, so two papers under one
@@ -396,28 +395,31 @@ class Orchestrator:
             normalise_label(label): read_transcription(path)
             for label, path in bundle.all_tables().items()
         }
-        # Where each crop IS, on that same key: the map a role's citation is
+        # Each crop's BYTES, on that same key: the map a role's citation is
         # resolved through when the crop has to be attached again away from
-        # the opening message, which is the checker's whole case. It is built
-        # here, from `all_figures()`, for the reason the three above are —
-        # a checker handed the article's map alone accepts a supplement's
-        # label as a citation, says the crop is attached, and attaches
-        # nothing, because the label set and the file map disagreed about
-        # which document they covered.
+        # the opening message, which is the checker's whole case. The bytes
+        # the bundle read, so the image the checker is sent for a citation is
+        # the image the extractor was shown under that label rather than
+        # whatever the directory holds by the time the check runs. It is built
+        # from `all_figure_bytes()`, for the reason the three above are — a
+        # checker handed the article's map alone accepts a supplement's label
+        # as a citation, says the crop is attached, and attaches nothing,
+        # because the label set and the crop map disagreed about which
+        # document they covered.
         self.image_figures = {
-            normalise_label(label): path
-            for label, path in bundle.all_figures().items()}
+            normalise_label(label): png_bytes
+            for label, png_bytes in bundle.all_figure_bytes().items()}
         # Each supplement as the message builders take one: its name, the
         # title the paper prints for it, its prose where it printed any, and
-        # its own crops read here beside the article's. Built once, in name
-        # order, so the sections a message carries and the sections a
-        # recorded prompt renders are the same list in the same order.
+        # its own crops on the article's terms, from the same one read. Built
+        # once, in name order, so the sections a message carries and the
+        # sections a recorded prompt renders are the same list in the same
+        # order.
         self.supplements = [
             {"name": supplement.name,
              "title": supplement.title,
              "text": supplement.text,
-             "figures": [(label, path.read_bytes())
-                         for label, path in supplement.figures.items()]}
+             "figures": list(supplement.figure_bytes.items())}
             for supplement in bundle.supplements.values()
         ]
 
@@ -2670,14 +2672,14 @@ class Orchestrator:
                  "notes": self.image_notes.get(normalise_label(label)),
                  # Whether the exhibit's content rode with it as text. A flag
                  # rather than the markup: the transcription itself is in the
-                 # rendered prompt, and repeating it here would put a table in
-                 # meta once per attachment. What the flag is for is that the
-                 # rendered prompt is captured only from `--diagnostics
-                 # standard` up, while this record is kept at every level, so
-                 # without it the leanest run could not say afterwards whether
-                 # a cell was read as text or off pixels. `tables_fp` says
-                 # WHICH transcriptions the bundle held; this says which of
-                 # them the message actually carried.
+                 # rendered prompt this record is captured beside, from
+                 # `--diagnostics standard` up, and repeating it here would
+                 # put a table in meta once per attachment. The flag is what
+                 # the transcript's figures table answers "was this cell read
+                 # as text or off pixels" from, per exhibit, without a reader
+                 # going back through the prompt. `tables_fp` says WHICH
+                 # transcriptions the bundle held; this says which of them the
+                 # message actually carried.
                  "transcribed": normalise_label(label) in self.image_tables}
                 for label, _ in labels]
 

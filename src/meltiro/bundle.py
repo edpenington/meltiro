@@ -127,6 +127,8 @@ class Supplement:
     title: str
     text: str | None
     figures: dict[str, Path]
+    # Its crops' bytes, on the article's terms (see `PaperBundle`).
+    figure_bytes: dict[str, bytes]
     exhibits: dict[str, str]
     exhibit_notes: dict[str, str] = field(default_factory=dict)
     tables: dict[str, Path] = field(default_factory=dict)
@@ -143,6 +145,16 @@ class PaperBundle:
     summary: str | None
     text: str
     figures: dict[str, Path]  # label -> png path, sorted by label
+    # label -> the crop's bytes, on `figures`' keys and in its order. The
+    # crops are read HERE, once, when the bundle is loaded, and every consumer
+    # takes them from this map: the extractor's and reviewer's opening
+    # messages, the crop the checker attaches for a citation, the per-crop
+    # digests a session records, and `figures_fp`. One read is what makes
+    # those four the same statement — a second read of the directory would
+    # describe a later moment than the message did, so a crop replaced while
+    # a run was building would reach a role as one image and be recorded,
+    # hashed and resumed against as another.
+    figure_bytes: dict[str, bytes]
     # label -> caption, sorted by label. Validation guarantees these are the
     # same labels `figures` carries, so the two maps stay in lockstep.
     exhibits: dict[str, str]
@@ -178,6 +190,25 @@ class PaperBundle:
         label", never "which document is it in".
         """
         return _merged(self.figures, "figures", self.supplements)
+
+    def all_figure_bytes(self):
+        """Every crop's bytes, article and supplements, label to bytes.
+
+        `all_figures()`'s map with the file's content in place of its path,
+        for the consumers that need the image rather than its name.
+        """
+        return _merged(self.figure_bytes, "figure_bytes", self.supplements)
+
+    def citable_labels(self):
+        """The normalised labels an `<img>` citation may name.
+
+        Every crop in the bundle, article and supplements, under the key
+        `normalise_label` defines. ONE definition, because a run's dispatcher
+        and the re-validation of a finished extraction have to admit the same
+        citations: a set narrower here than there reports an output a run
+        wrote and accepted as invalid.
+        """
+        return {normalise_label(label) for label in self.all_figures()}
 
     def all_exhibits(self):
         """Every exhibit's caption, article and supplements."""
@@ -233,6 +264,7 @@ def _load_supplements(root):
     for entry in sorted(declared["supplements"], key=lambda e: e["name"]):
         name = entry["name"]
         path = dirs[name]
+        figures = paper_bundle_format.figure_files(path)
         exhibits = sorted(entry["exhibits"], key=lambda e: e["label"])
         # Optional here where the article's is required: a supplement that is
         # a run of data tables prints no prose. Absent is None, never "", so a
@@ -244,7 +276,8 @@ def _load_supplements(root):
             title=entry["title"],
             text=(text_path.read_text(encoding="utf-8")
                   if text_path.is_file() else None),
-            figures=paper_bundle_format.figure_files(path),
+            figures=figures,
+            figure_bytes=read_crops(figures),
             tables=paper_bundle_format.table_files(path),
             exhibits={e["label"]: e["caption"] for e in exhibits},
             exhibit_notes={e["label"]: e["notes"] for e in exhibits
@@ -321,10 +354,25 @@ def _assemble(root):
         summary=manifest.get("summary"),
         text=text,
         figures=figures,
+        figure_bytes=read_crops(figures),
         exhibits=exhibits,
         exhibit_notes=exhibit_notes,
         tables=tables,
     )
+
+
+def read_crops(figures):
+    """Every crop in one `label -> path` map, as `label -> bytes`.
+
+    The one read of a crop. It happens at load, for the article and for each
+    supplement alike, so the image a role is sent, the image the checker
+    attaches again for a citation, the digest the session records and the
+    digest `figures_fp` carries are all one file's content read once. Keys
+    and order are the map's, so a caller iterating it walks the crops in the
+    order they attach.
+    """
+    return {label: Path(path).read_bytes()
+            for label, path in figures.items()}
 
 
 def read_transcription(path):
