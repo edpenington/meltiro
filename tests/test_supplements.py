@@ -496,7 +496,8 @@ class TestEveryRoleIsSentEveryOne:
         bundle = load_bundle(bundle_supplemented_dir)
         orch = self._orch(config_dir, bundle_supplemented_dir,
                           tmp_path / "runs")
-        sections = orch._supplements_for()
+        sections = orch.supplements
+        assert sections, "the fixture bundle declares no supplement"
         assert [s["name"] for s in sections] == list(bundle.supplements)
         for section, supplement in zip(sections, bundle.supplements.values()):
             assert section["title"] == supplement.title

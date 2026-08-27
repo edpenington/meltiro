@@ -72,7 +72,7 @@ from meltiro.run_log import (
 from meltiro.statuses import TERMINAL_STATUSES
 
 
-# The paper's own axes, as `capture_bundle_fingerprint` records them and
+# The paper's own axes, as `Session.create` records them and
 # `Session.resume` re-reads them. The composite `bundle_fp` is deliberately not
 # among them: it is a digest OF these five, so comparing it would refuse a
 # changed paper without being able to say which part of it changed, and
@@ -353,34 +353,6 @@ class Session:
         the digests its axes carry are the same numbers.
         """
         self.meta["image_hashes"] = figure_hashes(attached)
-        self.write_meta()
-
-    def capture_bundle_fingerprint(self, bundle):
-        """DEPRECATED shape, kept for a caller that has only the bundle.
-
-        `create(paper_axes=...)` is the one a run uses: the axes go in with
-        the session's first write, so no session exists in `in_progress`
-        without the record of what it was asked of. Written afterwards, a kill
-        in the gap left a session that could never be resumed, refused with a
-        message blaming the engine for a session this engine had just made.
-        """
-        return self._capture_bundle_fingerprint(bundle)
-
-    def _capture_bundle_fingerprint(self, bundle):
-        """At session start, record the PAPER's own fingerprint in meta.
-
-        Six values (`text_fp`, `figures_fp`, `manifest_fp`, `tables_fp`,
-        `supplements_fp`, `bundle_fp`; see
-        `fingerprint.bundle_fingerprint`) naming the input this run was given.
-        They are folded into no other fingerprint: the config axes describe the
-        question and this describes what the question was asked of, so a reader
-        holding a run record has both halves and can compare either on its own.
-
-        Written here, at session start, from the bundle as loaded, next to the
-        per-image hashes and on the same terms: it is a fact about the input
-        the run began with, and a session records it once.
-        """
-        self.meta.update(bundle_fingerprint(bundle))
         self.write_meta()
 
     # ----------------------------------------------------------------------
@@ -688,8 +660,9 @@ class Session:
         under new inputs.
 
         `expected_bundle` is the `PaperBundle` this resume was handed, and it
-        is checked against the five axes `capture_bundle_fingerprint` recorded
-        at session start, through the same `bundle_fingerprint` recipe. The
+        is checked against the five axes `create` recorded with the
+        session's first write, through the same `bundle_fingerprint`
+        recipe. The
         stage fingerprints cannot stand in for it: the paper is folded into
         none of them by design (the config axes say what was asked, the bundle
         axes say what it was asked of), so an edited `text.md`, a re-cropped

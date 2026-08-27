@@ -520,20 +520,34 @@ class TestTheDryRunPreviewIsTheMessage:
         return (tmp_path / "report" / "attached_exhibits.txt").read_text(
             encoding="utf-8")
 
-    def _message_labels(self, orch):
-        """The labels the message attaches, spelt as the message spells them —
-        the article's followed by each supplement's."""
-        return [f"[{label}]" for label, _ in orch.figures] + [
-            f"({supplement['name']}) [{label}]"
-            for supplement in orch._supplements_for()
-            for label, _ in supplement["figures"]]
+    def _message_labels(self, orch, attached_crops):
+        """The manifest the MESSAGE implies: the label above each image block,
+        in the order the message attaches them.
+
+        Read off the message, through the one helper that reads a label off a
+        message. Rebuilt from `orch.figures` and the supplement list instead,
+        it is the pair of sources the preview itself reads, so a preview
+        taking its sequence from either would agree with it whatever it did.
+
+        The bundles here carry no supplementary material, so every entry is
+        the article's own and none takes the `(document) ` prefix. What that
+        prefix says, and that the manifest keeps the message's order across
+        two documents, is pinned on a supplemented bundle in
+        `tests/test_supplements.py`.
+        """
+        assert not orch.supplements, (
+            "a supplemented bundle's manifest prefixes each entry with the "
+            "document it came out of; see tests/test_supplements.py")
+        blocks, _ = orch._extractor_message()
+        return [f"[{label}]" for label, _ in attached_crops(blocks)]
 
     def _user_message(self, orch, tmp_path):
         return (tmp_path / "report" / "user_message.md").read_text(
             encoding="utf-8")
 
     def test_it_spells_a_label_the_way_the_message_does(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, bundle_minimal_dir, tmp_path, capsys,
+            attached_crops):
         bundle_dir = _mixed_case_label_bundle(tmp_path, bundle_minimal_dir)
         orch = _orch(config_dir, bundle_dir, tmp_path / "runs",
                      extractor_model="claude-opus-4-7")
@@ -542,7 +556,8 @@ class TestTheDryRunPreviewIsTheMessage:
         assert "[Table_01]" in preview
         assert "[table_01]" not in preview
         # Entry for entry, the labels the message attaches.
-        assert _preview_entries(preview) == self._message_labels(orch)
+        assert _preview_entries(preview) == self._message_labels(
+            orch, attached_crops)
 
     def test_the_printed_manifest_is_one_line_per_exhibit(
             self, config_dir, bundle_minimal_dir, tmp_path, capsys):
@@ -563,7 +578,8 @@ class TestTheDryRunPreviewIsTheMessage:
         assert "Footnote: CI, confidence" in message
 
     def test_a_footnote_of_any_shape_stays_inside_its_exhibit(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, bundle_minimal_dir, tmp_path, capsys,
+            attached_crops):
         """Two exhibits, the first carrying a footnote of two paragraphs.
 
         The format asks a footnote only to be a non-empty string, so a blank
@@ -590,7 +606,8 @@ class TestTheDryRunPreviewIsTheMessage:
         preview = self._preview(orch, tmp_path)
         capsys.readouterr()
         # The manifest counts two exhibits whatever shape their footnotes are.
-        assert _preview_entries(preview) == self._message_labels(orch)
+        assert _preview_entries(preview) == self._message_labels(
+            orch, attached_crops)
         # And the footnote arrives whole inside its own exhibit's block: the
         # blank line inside it does not end the block, because the block ends
         # where the next one begins.

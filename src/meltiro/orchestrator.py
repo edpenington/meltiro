@@ -96,7 +96,6 @@ from meltiro.prompt_builder import (
     REVIEW_TOOL_REPROMPT,
     build_initial_user_blocks,
     build_review_user_blocks,
-    image_label_text,
     message_figure_labels,
     render_message_text,
     system_message_blocks as extractor_sys_blocks,
@@ -622,19 +621,6 @@ class Orchestrator:
         side of a matched quote, or None when the checker is off."""
         return self.instrument.checker_context_chars(self.checker_config)
 
-    # ----------------------------------------------------------------------
-    # Image capability (per role)
-    # ----------------------------------------------------------------------
-
-    def _supplements_for(self):
-        """The supplement sections a role is sent: all of them.
-
-        A supplement reaches a role as a document — its prose, its crops and
-        its transcriptions together — and every role can read all three,
-        because `_startup_capability_guard` refuses a run whose models cannot.
-        """
-        return self.supplements
-
     def _warn_if_truncated(self, role, max_tokens, response):
         """Say so, loudly, when a role's response stopped on `max_tokens`.
 
@@ -1029,8 +1015,6 @@ class Orchestrator:
             self.extraction_record, self.template, self.paper_text,
             ext_image_labels, reference_lists=self.reference_lists,
         )
-        # Re-announce any image omission at this run start (stderr only; the
-        # persisted meta.images_omitted carries over from session creation).
         self._warn_inert_decoding_params()
         self.initial_user_blocks, _ = self._extractor_message()
         replayed = self.session.replay_messages()
@@ -2719,12 +2703,11 @@ class Orchestrator:
         message states that none accompany the study.
         """
         ext_figures = self.figures
-        supplements = self._supplements_for()
         blocks = build_initial_user_blocks(
             self.study_id, self.paper_text, ext_figures, self.image_captions,
-            self.image_notes, self.image_tables, supplements,
+            self.image_notes, self.image_tables, self.supplements,
         )
-        return blocks, message_figure_labels(ext_figures, supplements)
+        return blocks, message_figure_labels(ext_figures, self.supplements)
 
     # What stands in the preview where the assembled extraction output goes.
     # A dry run happens before there is one, and the alternative — an empty
@@ -2748,14 +2731,14 @@ class Orchestrator:
         review begins, and the preview passes a line saying so.
         """
         review_figures = self.figures
-        supplements = self._supplements_for()
         blocks = build_review_user_blocks(
             self.study_id, self.paper_text, review_figures,
             extraction_record_dict,
             self.image_captions, self.image_notes, self.image_tables,
-            supplements,
+            self.supplements,
         )
-        return blocks, message_figure_labels(review_figures, supplements)
+        return blocks, message_figure_labels(review_figures,
+                                             self.supplements)
 
     def _render_user_prompt_text(self):
         """The text view of the message above, projected FROM it.
