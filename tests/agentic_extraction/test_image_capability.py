@@ -408,7 +408,7 @@ class TestCheckerAttachment:
         maps as the article's: it validated the label, so it owes the crop.
 
         The alternative is the worst shape available — the evidence block
-        telling the checker "the cropped image is attached below; treat it AS
+        telling the checker "the cropped image is attached above; treat it AS
         the evidence" with nothing attached, on a route the briefing
         recommends, leaving it to challenge or invent.
         """
@@ -421,7 +421,7 @@ class TestCheckerAttachment:
                  if b.get("type") == "text"]
         # The promise the evidence block makes, and the label block that keeps
         # it, carrying the exhibit's own footnote and content as text.
-        assert any("attached below" in t for t in texts)
+        assert any("attached above" in t for t in texts)
         label_block = next(
             t for t in texts if t.startswith("[supplement_a_table_01]"))
         assert "Footnote: IQR, interquartile range." in label_block

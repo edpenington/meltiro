@@ -539,11 +539,11 @@ def _render_evidence_block(evidence, image_labels, paper_text=None,
             if len(valid_imgs) == 1:
                 sections.append(
                     f"Image reference: `{valid_imgs[0]}`; the cropped "
-                    "image is attached below; treat it AS the evidence."
+                    "image is attached above; treat it AS the evidence."
                 )
             elif valid_imgs:
                 sections.append(
-                    "Image references (cropped images attached below): "
+                    "Image references (cropped images attached above): "
                     + ", ".join(f"`{img}`" for img in valid_imgs)
                 )
         # The labels AS THE EVIDENCE SPELLS THEM. Both sides of the lookup

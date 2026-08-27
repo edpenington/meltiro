@@ -436,3 +436,58 @@ class TestTheLabelACitationSpells:
         text = "\n".join(b["text"] for b in blocks if b.get("type") == "text")
         assert "attached" not in text
         assert "table_99" not in text
+
+
+class TestTheCheckerIsToldWhereItsCropIs:
+    """"Above" is a fact about the message, so the message settles it.
+
+    The image blocks are prepended, so a crop arrives BEFORE the text asking
+    about it — deliberately, so the checker reads the question after the image
+    it is about. A block saying "attached below" sends a model looking past
+    the end of its own message for evidence it was handed first, and the two
+    halves can be edited apart because neither mentions the other.
+
+    Both forms are here: one citation and several.
+    """
+
+    def _blocks(self, template, partials_dir, evidence, figures):
+        spec = _spec_from_template(template, "record_fields", "effect_size")
+        return build_checker_user_message(
+            field_path="record.relationship_1.effect_size",
+            field_spec=spec,
+            envelope={"value": "1.34", "evidence": evidence},
+            identity_context="WDS-9 | Unplanned removal",
+            image_labels=set(figures),
+            partials_dir=partials_dir,
+            figures=figures,
+        )
+
+    def _positions(self, blocks):
+        first_image = next(i for i, b in enumerate(blocks)
+                           if b.get("type") == "image")
+        question = next(i for i, b in enumerate(blocks)
+                        if b.get("type") == "text"
+                        and "Field under review" in b["text"])
+        return first_image, question, blocks[question]["text"]
+
+    def test_one_citation(self, synthetic_template, checker_partials_dir):
+        blocks = self._blocks(
+            synthetic_template, checker_partials_dir,
+            "<img>table_02</img>", {"table_02": b"\x89PNG\r\n\x1a\n"})
+        first_image, question, text = self._positions(blocks)
+        assert first_image < question
+        assert "the cropped image is attached above" in text
+        assert "attached below" not in text
+
+    def test_several_citations(self, synthetic_template,
+                               checker_partials_dir):
+        blocks = self._blocks(
+            synthetic_template, checker_partials_dir,
+            "<img>table_02</img> and <img>figure_03</img>",
+            {"table_02": b"\x89PNG\r\n\x1a\n",
+             "figure_03": b"\x89PNG\r\n\x1a\nx"})
+        first_image, question, text = self._positions(blocks)
+        assert first_image < question
+        assert sum(1 for b in blocks if b.get("type") == "image") == 2
+        assert "cropped images attached above" in text
+        assert "attached below" not in text
