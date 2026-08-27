@@ -220,9 +220,11 @@ meltiro --version
 ```
 
 `--version` takes no subcommand. It prints the release and the `engine_fp` this
-installation would record, with where that copy came from and the direktoro
-version beside it — so an operator holding a `run.json` can check the engine
-axis of a run against the code in front of them without opening Python. A
+installation would record, with where that copy came from and both sister
+versions beside it — the provider layer that made the calls and the format
+release that admitted the paper, which are the two a `run.json` names — so an
+operator holding one can check the engine axis of a run against the code in
+front of them without opening Python. A
 source checkout prints its commit and whether the package's own files are
 clean; an installed copy prints the commit the installer recorded fetching and
 says it has no working tree, rather than calling one clean.

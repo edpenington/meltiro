@@ -63,6 +63,30 @@ class TestVersion:
         assert expected in out
         assert "direktoro" in out
 
+    @pytest.mark.parametrize("package", ["direktoro", "alteksto"])
+    def test_version_names_both_sisters_a_run_record_names(
+            self, capsys, package):
+        # A run record carries both: the provider layer through `engine_fp`,
+        # and the version that admitted the paper as `alteksto_version`. An
+        # operator comparing a record against this tree reads both here.
+        import importlib
+
+        _run(["--version"])
+        out = capsys.readouterr().out
+        installed = importlib.import_module(package).__version__
+        assert f"  {package} {installed}" in out
+
+    @pytest.mark.parametrize("package", ["direktoro", "alteksto"])
+    def test_version_says_so_when_a_sister_is_absent(
+            self, capsys, monkeypatch, package):
+        # The line is printed either way: a copy that names no version for a
+        # sister is saying something about this tree, where a missing line
+        # would leave a reader to guess which of the two answers it meant.
+        from meltiro import run_log
+        monkeypatch.setattr(run_log, f"{package}_version", lambda: None)
+        _run(["--version"])
+        assert f"  {package} (not installed)" in capsys.readouterr().out
+
     def test_version_reports_the_working_tree_state(self, capsys):
         # A dirty tree makes the commit an incomplete description of the code
         # that ran; `engine_fp` is what tells the two apart, since the flag

@@ -59,7 +59,6 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
-from alteksto.bundle import validate_bundle
 from meltiro.bundle import bundle_problems, load_bundle
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
@@ -103,13 +102,21 @@ def _version_text():
     disk records says so rather than borrowing a nearby repository's (see
     `run_log.git_state`).
 
+    Both sisters are named under it, because a run record names both: the
+    provider layer is folded into `engine_fp`, and the version that read the
+    paper is recorded beside it as `alteksto_version` (see
+    `run_log.alteksto_version`), which is a number an operator reading a
+    record has to be able to compare without opening Python.
+
     The first line is the conventional `<prog> <version>` and is what a
     script should read; everything after it is detail for a human.
     """
-    from meltiro.run_log import current_engine_fp, engine_identity, git_state
+    from meltiro.run_log import (
+        alteksto_version, current_engine_fp, engine_identity, git_state)
 
     identity = engine_identity()
     version, direktoro = identity[0], identity[2]
+    alteksto = alteksto_version()
     commit, dirty = git_state()
     if commit is None:
         origin = "origin not recorded"
@@ -125,7 +132,8 @@ def _version_text():
         # way the record was.
         f"{current_engine_fp(identity)}\n"
         f"  {origin}\n"
-        f"  direktoro {direktoro if direktoro else '(not installed)'}"
+        f"  direktoro {direktoro if direktoro else '(not installed)'}\n"
+        f"  alteksto {alteksto if alteksto else '(not installed)'}"
     )
 
 
