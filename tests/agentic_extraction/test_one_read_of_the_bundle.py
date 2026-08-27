@@ -269,28 +269,6 @@ def test_the_per_crop_digests_are_keyed_in_label_order(
 # A label in the case the paper wrote it
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
-def mixed_case_paper(tmp_path, bundle_minimal_dir):
-    """A bundle whose exhibit label is `Table_01`.
-
-    The format admits it: a label is the crop's filename stem, and mixed case
-    is a stem like any other. Everything downstream here resolves a citation
-    normalised, so the only thing the case decides is how each record SPELLS
-    the label — and the transcript's figures table joins two of those records
-    on it.
-    """
-    paper = _copy(bundle_minimal_dir, tmp_path / "mixed-case")
-    crop = paper / "figures" / "table_01.png"
-    crop.rename(crop.with_name("Table_01.png"))
-
-    manifest_path = paper / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for exhibit in manifest["exhibits"]:
-        exhibit["label"] = "Table_01"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return paper
-
-
 class TestAMixedCaseLabelIsSpeltOneWay:
 
     def test_the_message_spells_it_as_the_manifest_does(

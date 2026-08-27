@@ -301,3 +301,35 @@ def _attached_crops(blocks):
 def attached_crops():
     """The helper above, as the fixture these tests take it by."""
     return _attached_crops
+
+
+@pytest.fixture
+def mixed_case_paper(tmp_path):
+    """A bundle whose one exhibit's label is `Table_01`.
+
+    The format admits it: a label is the crop's filename stem, and mixed case
+    is a stem like any other. Every consumer here resolves a citation
+    normalised (`bundle.normalise_label`), so the case decides only how each
+    record SPELLS the label — and two records that spell it differently no
+    longer join, while a lookup that compares labels as written stops
+    resolving a citation a model wrote in the case it read.
+
+    A different bundle from `test_prompt_builder._mixed_case_bundle`, which
+    builds TWO crops whose attachment order and normalised order disagree.
+    This one has a single exhibit, so nothing about order can stand in for
+    the spelling.
+    """
+    import json
+    import shutil
+
+    paper = tmp_path / "mixed-case"
+    shutil.copytree(BUNDLE_MINIMAL_DIR, paper)
+    crop = paper / "figures" / "table_01.png"
+    crop.rename(crop.with_name("Table_01.png"))
+
+    manifest_path = paper / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for exhibit in manifest["exhibits"]:
+        exhibit["label"] = "Table_01"
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return paper

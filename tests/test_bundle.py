@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from alteksto.bundle import SCHEMA_VERSION, figure_files, validate_bundle
 
-from meltiro.bundle import PaperBundle, load_bundle
+from meltiro.bundle import PaperBundle, load_bundle, normalise_label
 from meltiro.errors import BundleError
 
 
@@ -248,3 +248,33 @@ class TestLoadBundle:
         b = load_bundle(good_bundle)
         assert b.figures == figure_files(good_bundle)
         assert set(b.figures) == {"table_01"} == set(b.exhibits)
+
+
+class TestNormaliseLabel:
+    """The one rule every consumer looks an exhibit up by.
+
+    Eleven sites resolve a citation through it — the dispatcher validating
+    `<img>`, the maps a message is built from, the quote checker, the crop the
+    checker attaches, the validator's label set — and the collision refusal in
+    `consumer_problems` is justified by all of them agreeing. It had no test
+    of its own, so what a label MEANS here was written down only in prose.
+    """
+
+    def test_surrounding_whitespace_is_dropped_and_case_is_ignored(self):
+        for spelling in ("table_01", "Table_01", "TABLE_01", " table_01 ",
+                         "\tTable_01\n"):
+            assert normalise_label(spelling) == "table_01", spelling
+
+    def test_nothing_else_is_touched(self):
+        # Interior whitespace, punctuation and non-ASCII letters are part of
+        # the label: the two option normalisers elsewhere collapse interior
+        # runs, and this one must not, or two exhibits the format holds apart
+        # would collide under the key a citation resolves on.
+        assert normalise_label("table  01") == "table  01"
+        assert normalise_label("table-01.a") == "table-01.a"
+        assert normalise_label("TABLEAU_ÉTÉ") == "tableau_été"
+
+    def test_a_non_string_is_read_as_its_text(self):
+        # A label arrives from JSON a model wrote, so it is not guaranteed to
+        # be a string; the lookup must still produce a key rather than raise.
+        assert normalise_label(1) == "1"

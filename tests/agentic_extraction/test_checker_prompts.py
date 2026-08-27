@@ -337,3 +337,102 @@ class TestFieldNoteBlock:
             "notes": None,
         })
         assert "this prose is my own argument" not in text
+
+
+# ---------------------------------------------------------------------------
+# One rule for a label, one spelling in the message
+# ---------------------------------------------------------------------------
+
+class TestTheLabelACitationSpells:
+    """The checker resolves a citation the way every other consumer does.
+
+    A model writes a label as it reads it, so `Table_01`, `TABLE_01` and a
+    spaced `<img> table_01 </img>` are one citation. `bundle.normalise_label`
+    is what a label MEANS here, and the attach lookup goes through it on both
+    sides: a comparison of its own would resolve a citation the dispatcher had
+    already admitted to no crop at all, and the checker would then be told an
+    image is attached that the message does not carry.
+
+    What the message PRINTS is the spelling the evidence used, because two
+    spellings of one label in one message read as two exhibits.
+    """
+
+    EVIDENCE_SPELLINGS = ["Table_01", "TABLE_01", "table_01",
+                          " Table_01 ", "\ttable_01\n"]
+
+    def _orch(self, config_dir, bundle_dir, out_dir):
+        from meltiro.bundle import load_bundle
+        from meltiro.checker import CheckerConfig
+        from meltiro.config_bundle import load_config_bundle
+        from meltiro.orchestrator import Orchestrator
+
+        orch = Orchestrator(
+            load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+            extractor_model="claude-opus-4-8",
+            checker_config=CheckerConfig(max_tokens=1024,
+                                         checker_model="claude-sonnet-4-6",
+                                         context_chars=0),
+            review_model=None, final_review=False,
+            max_checks_per_field=2,
+            extractor_max_tokens=4096,
+        )
+        orch.prepare_new_session()
+        return orch
+
+    def _checker_blocks(self, config_dir, bundle_dir, out_dir, evidence):
+        from meltiro.extraction_record import ExtractionRecord
+
+        orch = self._orch(config_dir, bundle_dir, out_dir)
+        record = ExtractionRecord()
+        record.apply_update_study(study={
+            "sample_size": {"value": 402,
+                            "evidence": f"<img>{evidence}</img>"}})
+        orch.extraction_record = record
+        calls, _ = orch._build_checker_calls(["study.sample_size"])
+        return calls[0]["user_message_blocks"]
+
+    def test_every_spelling_of_one_label_attaches_the_crop(
+            self, config_dir, mixed_case_paper, tmp_path, stage_keys,
+            attached_crops):
+        crop = (mixed_case_paper / "figures" / "Table_01.png").read_bytes()
+        for index, evidence in enumerate(self.EVIDENCE_SPELLINGS):
+            blocks = self._checker_blocks(
+                config_dir, mixed_case_paper, tmp_path / f"runs-{index}",
+                evidence)
+            assert [png for _, png in attached_crops(blocks)] == [crop], \
+                evidence
+
+    def test_the_label_block_spells_it_as_the_evidence_line_does(
+            self, config_dir, mixed_case_paper, tmp_path, stage_keys,
+            attached_crops):
+        # One label, one spelling in one message: the evidence line names the
+        # label the extractor wrote, and the block above the crop names the
+        # same string or a reader sees two exhibits.
+        blocks = self._checker_blocks(
+            config_dir, mixed_case_paper, tmp_path / "runs", "TABLE_01")
+        assert [label for label, _ in attached_crops(blocks)] == ["TABLE_01"]
+        body = next(b["text"] for b in blocks if b.get("type") == "text"
+                    and "Field under review" in b["text"])
+        assert "`TABLE_01`" in body
+
+    def test_an_unknown_label_is_neither_announced_nor_attached(
+            self, synthetic_template, checker_partials_dir):
+        # The dispatcher refuses an unknown label before a check is built, so
+        # this guard is the only one at this layer — and without it the
+        # checker is told an image is attached that the message does not
+        # carry, which is the one thing it cannot check its way out of.
+        spec = _spec_from_template(
+            synthetic_template, "record_fields", "effect_size")
+        blocks = build_checker_user_message(
+            field_path="record.relationship_1.effect_size",
+            field_spec=spec,
+            envelope={"value": "1.34", "evidence": "<img>table_99</img>"},
+            identity_context="WDS-9 | Unplanned removal",
+            image_labels={"table_02"},
+            partials_dir=checker_partials_dir,
+            figures={"table_02": b"\x89PNG\r\n\x1a\n"},
+        )
+        assert not any(b.get("type") == "image" for b in blocks)
+        text = "\n".join(b["text"] for b in blocks if b.get("type") == "text")
+        assert "attached" not in text
+        assert "table_99" not in text
