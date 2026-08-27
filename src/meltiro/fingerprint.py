@@ -536,7 +536,7 @@ def bundle_fingerprint(bundle):
         title all move it. A bundle carrying none folds in `ABSENT_STAGE`.
         It is a SEPARATE component rather than a contribution to the three
         above, and that is the whole point of the shape: `text_fp` and
-        `manifest_fp` stay the article's, byte for byte, so a consumer that
+        `manifest_fp` stay the ARTICLE's, so a consumer that
         identifies a paper by them — the screening side does — is untouched
         by supplementary material landing later, while a consumer that reads
         the whole bundle sees the addition in `bundle_fp`.

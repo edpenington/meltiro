@@ -654,9 +654,11 @@ different paper fingerprints identically, which is what makes those a statement
 about the question rather than the answer. The paper carries an identity of its
 own instead, recorded with the run and folded into nothing:
 
-- `text_fp` — the ARTICLE's `text.md`, byte for byte. Every role is also
-  shown each supplement's prose, which rides in `supplements_fp`: the split
-  is what lets a consumer identify the paper by the article's own bytes.
+- `text_fp` — the ARTICLE's `text.md`, hashed as the text a role is shown
+  rather than as the file's bytes, so a change no role can see moves nothing.
+  Every role is also shown each supplement's prose, which rides in
+  `supplements_fp`: the split is what lets a consumer identify the paper by
+  the article's own text.
 - `figures_fp` — the ARTICLE's cropped figures, as sorted (label,
   content-hash) pairs.
   A paper supplying no crops hashes a fixed token, so "no figures" is a
@@ -671,8 +673,8 @@ own instead, recorded with the run and folded into nothing:
 - `supplements_fp` — the supplementary material, and all of it: each
   supplement's name, printed title, prose, exhibit captions and footnotes,
   crops and transcriptions. Separate from the axes above so that a consumer
-  identifying a paper by the article's own bytes is untouched when a
-  supplement lands, while one reading the whole bundle sees it.
+  identifying a paper by the article's own text and manifest is untouched
+  when a supplement lands, while one reading the whole bundle sees it.
 - `bundle_fp` — the five above, folded into one.
 
 Each part moves only for its own input. Edit a line of `text.md` and `text_fp`
