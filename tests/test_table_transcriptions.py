@@ -279,10 +279,10 @@ class TestTheSessionRecordsWhatTheMessageCarried:
 
     def test_the_exhibit_record_says_the_content_rode_with_it(
             self, config_dir, bundle_transcribed_dir, tmp_path):
-        # The record kept at every diagnostics level. Without this a lean run
-        # could not say afterwards whether a cell was read as text or off
-        # pixels, because the rendered prompt that holds the markup is
-        # captured only from `standard` up.
+        # What the transcript's figures table answers "was this cell read as
+        # text or off pixels" from, per exhibit — a flag rather than the
+        # markup, which sits once in the rendered prompt this record is
+        # captured beside.
         orch = self._orch(config_dir, bundle_transcribed_dir,
                           tmp_path / "runs")
         recorded = json.loads(

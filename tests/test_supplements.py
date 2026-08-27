@@ -1306,6 +1306,27 @@ class TestWhatTheSessionRecordsCoversTheWholeMessage:
             assert entry["notes"] == bundle.all_exhibit_notes()[label]
             assert entry["transcribed"] is True
 
+    def test_the_exhibit_record_names_the_document_each_crop_came_out_of(
+            self, config_dir, bundle_supplemented_dir, tmp_path):
+        """A label does not say which document printed the exhibit.
+
+        The format makes a label unique across the bundle, so a citation
+        resolves without knowing — but a value read out of a supplement is a
+        claim about THAT document, and the message's sections are the only
+        other place the run keeps the two apart. They are not in the record,
+        and the bundle directory is not required to still exist.
+        """
+        import json
+
+        orch = self._session(config_dir, bundle_supplemented_dir,
+                             tmp_path / "runs")
+        recorded = json.loads(
+            (orch.session.instrument_dir / "image_labels.json").read_text(
+                encoding="utf-8"))
+        assert [(e["label"], e["document"]) for e in recorded] == [
+            ("table_01", None),
+            ("supplement_a_table_01", "supplement_a")]
+
     def test_every_attached_crop_has_a_hash_of_its_own_bytes(
             self, config_dir, bundle_supplemented_dir, tmp_path):
         import hashlib

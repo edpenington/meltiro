@@ -572,7 +572,7 @@ class TestItReadsStartToFinish:
         exhibits = json.loads((session.session.instrument_dir /
                                "image_labels.json").read_text())
         assert exhibits, "the fixture bundle attached no exhibit to record"
-        assert "| Label | Caption | Footnote |" in figures
+        assert "| Label | Document | Caption | Footnote |" in figures
         recorded_notes = [e["notes"] for e in exhibits if e.get("notes")]
         assert recorded_notes, "the fixture recorded no exhibit footnote"
         for exhibit in exhibits:
@@ -580,6 +580,27 @@ class TestItReadsStartToFinish:
             assert exhibit["caption"] in figures
         for note in recorded_notes:
             assert note in figures
+
+    def test_2_6_says_which_document_each_crop_came_out_of(
+            self, config_dir, bundle_supplemented_dir, tmp_path):
+        """A label does not carry it, and after the run nothing else does.
+
+        The message keeps the article and its supplementary material in
+        separate sections, because a value read from a supplement is a claim
+        about that document; the sections are not in the record, and the
+        bundle directory is not required to still exist.
+        """
+        orch = _orch(config_dir, bundle_supplemented_dir, tmp_path / "runs")
+        orch.prepare_new_session()
+        figures = _between(render_transcript(orch.session.session_dir),
+                           "### 2.6 The figures", "### 2.7 ")
+
+        assert "| Label | Document |" in figures
+        assert "which document each crop came out of" in figures
+        rows = {line.split("|")[1].strip(): line.split("|")[2].strip()
+                for line in figures.splitlines() if line.startswith("| `")}
+        assert rows["`table_01`"] == "the article"
+        assert rows["`supplement_a_table_01`"] == "supplement_a"
 
     def test_2_6_says_whether_each_exhibit_rode_with_its_content_as_text(
             self, config_dir, bundle_minimal_dir, bundle_supplemented_dir,
@@ -679,7 +700,7 @@ class TestItReadsStartToFinish:
         figures = _between(render_transcript(session.session.session_dir),
                            "### 2.6 The figures",
                            "### 2.7 The checker's per-field scaffold")
-        assert "| Label | Caption | Footnote |" in figures
+        assert "| Label | Document | Caption | Footnote |" in figures
         for exhibit in exhibits:
             assert f"`{exhibit['label']}`" in figures
         assert "*(not recorded)*" in figures
@@ -1506,9 +1527,17 @@ class TestTheTranscriptNamesThePaper:
         from meltiro.transcript import render_transcript
 
         meta = dict(session.session.meta)
-        meta.pop("supplements_fp")
+        recorded = meta.pop("supplements_fp")
         (session.session.session_dir / "diagnostics" / "run.json").write_text(
             json.dumps(meta), encoding="utf-8")
         document = render_transcript(session.session.session_dir)
-        assert "`supplements_fp`" in document
-        assert "*(not recorded)*" in document
+
+        # THE ROW, not the token: seven other rows of this document print
+        # `*(not recorded)*` for their own absences, so a document holding it
+        # somewhere says nothing about this axis.
+        row = next(line for line in document.splitlines()
+                   if line.startswith("| `supplements_fp` |"))
+        assert row.split("|")[2].strip() == "*(not recorded)*"
+        # And the value it had is gone from the row rather than lingering
+        # beside the notice.
+        assert recorded not in row

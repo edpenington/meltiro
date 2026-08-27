@@ -538,6 +538,12 @@ def test_the_session_records_the_exhibits_the_message_carried(
             encoding="utf-8"))
     assert recorded == [
         {"label": "TABLE_01",
+         # This bundle carries no supplementary material, so both crops are
+         # the article's own and both say so with a null. The key is present
+         # either way: an entry without one is a session that recorded no
+         # document at all, which a reader is told apart from a crop the
+         # article printed.
+         "document": None,
          "caption": "Exhibit TABLE_01. Depot readings",
          "notes": "Note. Readings are depot means over the round.",
          # This bundle transcribes neither exhibit, so both record the
@@ -546,6 +552,7 @@ def test_the_session_records_the_exhibits_the_message_carried(
          # could have supplied.
          "transcribed": False},
         {"label": "figure_01",
+         "document": None,
          "caption": "Exhibit figure_01. Depot readings",
          "notes": None,
          "transcribed": False},

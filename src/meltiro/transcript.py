@@ -1372,14 +1372,15 @@ class _Renderer:
                     "session.*")
             self._p()
             return
-        # An entry is `{"label", "caption", "notes"}`: the label an `<img>`
-        # citation names, the paper's own caption for the crop, and the
-        # footnote printed under it. The two texts are the half a label cannot
-        # carry and the bundle directory is not required to still hold. A bare
-        # string is a label on its own, from a session whose record keeps
-        # neither; it is read as an exhibit whose caption and footnote are
-        # unknown, and the cells say so rather than the section failing to
-        # render.
+        # An entry is `{"label", "document", "caption", "notes",
+        # "transcribed"}`: the label an `<img>` citation names, the document
+        # the crop came out of, the paper's own caption for it, the footnote
+        # printed under it, and whether its content rode with it as text. The
+        # two texts are the half a label cannot carry and the bundle directory
+        # is not required to still hold. A bare string is a label on its own,
+        # from a session whose record keeps none of them; it is read as an
+        # exhibit whose caption and footnote are unknown, and the cells say so
+        # rather than the section failing to render.
         exhibits = [{"label": e, "caption": None} if isinstance(e, str) else e
                     for e in exhibits]
         labels = [e["label"] for e in exhibits]
@@ -1397,12 +1398,23 @@ class _Renderer:
                 "The cropped figures attached to the extractor's prompt as "
                 "image parts, each under the caption the paper prints beside "
                 "it, and the footnote it prints under it where the manifest "
-                "records one. A field whose evidence cites one of these "
-                "labels had the image itself sent to the checker as its "
-                "evidence."
+                "records one. The document column says which document each "
+                "crop came out of: the article, or the supplement that "
+                "printed it. A supplement is a separate document from the "
+                "article and is often not reviewed to its standard, so a "
+                "value read from one is a claim about that document. A field "
+                "whose evidence cites one of these labels had the image "
+                "itself sent to the checker as its evidence."
             )
             self._p()
             rows = [[f"`{e['label']}`",
+                     # Which document printed the crop. A null under a
+                     # recorded key is the article's own exhibit; a name is
+                     # the supplement that carried it. A missing key is a
+                     # session whose record kept no document at all, told
+                     # apart on the key the way the footnote below is.
+                     (_cell(_present(e["document"], absent="the article"))
+                      if "document" in e else _present(None)),
                      # The paper's own prose, so both are escaped as cells:
                      # a caption or a footnote may carry a pipe.
                      _cell(_present(e.get("caption"))),
@@ -1425,8 +1437,8 @@ class _Renderer:
                          "byte_length"))]
                     for e in exhibits]
             self._block(_table(
-                ["Label", "Caption", "Footnote", "Content as text",
-                 "SHA-256 of the cropped PNG", "Bytes"],
+                ["Label", "Document", "Caption", "Footnote",
+                 "Content as text", "SHA-256 of the cropped PNG", "Bytes"],
                 rows))
         extra = sorted(set(hashes) - set(labels))
         if extra:

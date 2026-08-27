@@ -420,9 +420,13 @@ class Session:
           this run was rendered from, slot tokens and all, absent when the
           checker is off
         - `image_labels.json`: the exhibits attached, in the order the
-          message attached them, each as `{"label", "caption"}` — the label
-          an `<img>` citation names, and the caption the paper prints beside
-          the crop (null where the manifest declared none)
+          message attached them, each as `{"label", "document", "caption",
+          "notes", "transcribed"}` — the label an `<img>` citation names, the
+          document it came out of (null for the article's own, a supplement's
+          name otherwise), the caption the paper prints beside the crop and
+          the footnote it prints under it (each null where the manifest
+          declared none), and whether the exhibit's content rode with the crop
+          as text
 
         All three prompts render deterministically from the config bundle,
         the template, and the role's model, so all three are captured HERE,

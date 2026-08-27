@@ -2650,16 +2650,26 @@ class Orchestrator:
         """The session's record of the exhibits the extractor's message carried.
 
         One entry per attachment, in the order the message attaches them,
-        carrying the label an `<img>` citation must name, the caption the
-        paper prints beside it, the footnote it prints under it, and whether
-        the exhibit's content rode with it as text. The two texts are the half
-        a label alone cannot supply: `table_02` says which
-        crop was cited and nothing about which table it is or what its small
-        print qualified, and no other capture holds the manifest's wording once
-        the bundle directory has moved on. A crop the manifest gave neither of
-        records a null in each, which is a different fact from an empty string
-        — and, for the footnote, one the reader of a transcript is told apart
-        from a session that recorded no footnotes at all.
+        carrying the label an `<img>` citation must name, the document it came
+        out of, the caption the paper prints beside it, the footnote it prints
+        under it, and whether the exhibit's content rode with it as text. The
+        two texts are the half a label alone cannot supply: `table_02` says
+        which crop was cited and nothing about which table it is or what its
+        small print qualified, and no other capture holds the manifest's
+        wording once the bundle directory has moved on. A crop the manifest
+        gave neither of records a null in each, which is a different fact from
+        an empty string — and, for the footnote, one the reader of a
+        transcript is told apart from a session that recorded no footnotes at
+        all.
+
+        `document` is null for the article's own crops and the supplement's
+        name for a supplement's — the value `_exhibit_manifest_entry` prints,
+        so the preview and the record name a document one way. A label cannot
+        carry it: the format makes a label unique across the bundle, so a
+        citation resolves without it, but a value read out of a supplement is
+        a claim about THAT document, and the message's sections are the only
+        other place the distinction is kept. They are not in the record, and
+        the bundle directory is not required to still exist.
 
         `labels` is the message's own figure sequence — the article's
         followed by each supplement's, in the order they attach — so the
@@ -2668,6 +2678,7 @@ class Orchestrator:
         all.
         """
         return [{"label": label,
+                 "document": document,
                  "caption": self.image_captions.get(normalise_label(label)),
                  "notes": self.image_notes.get(normalise_label(label)),
                  # Whether the exhibit's content rode with it as text. A flag
@@ -2681,7 +2692,7 @@ class Orchestrator:
                  # transcriptions the bundle held; this says which of them the
                  # message actually carried.
                  "transcribed": normalise_label(label) in self.image_tables}
-                for label, _ in labels]
+                for label, document in labels]
 
     def _extractor_message(self):
         """The extractor's opening user message, and the labels it attaches.
