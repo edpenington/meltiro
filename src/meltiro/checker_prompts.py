@@ -66,14 +66,13 @@ prompt, is a load error naming that variable rather than a literal token in
 front of the model.
 """
 
-import base64
 import json
 from pathlib import Path
 
 from meltiro.bundle import normalise_label
 from meltiro.prompt_builder import (  # noqa: F401
     EXHIBIT_FOOTNOTE_PREFIX, EXHIBIT_TRANSCRIPTION_PREFIX,
-    bundle_root_for_prompt, system_message_blocks)
+    bundle_root_for_prompt, image_block, system_message_blocks)
 from meltiro.reference_lists import substitute_reference_placeholders
 from meltiro.prompt_partials import (
     CHECKER_SYSTEM,
@@ -621,14 +620,7 @@ def _attach_image_block(label, figures):
     png_bytes = lookup.get(normalise_label(label))
     if png_bytes is None:
         return None
-    return {
-        "type": "image",
-        "source": {
-            "type": "base64",
-            "media_type": "image/png",
-            "data": base64.b64encode(png_bytes).decode("ascii"),
-        },
-    }
+    return image_block(png_bytes)
 
 
 def build_checker_user_message(

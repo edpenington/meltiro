@@ -1105,7 +1105,12 @@ class Orchestrator:
         # them a second time, which was a second answer to what an exhibit
         # arrives with and, once a transcription rode along, the same table
         # printed twice on one report.
-        _, attached = self._extractor_message()
+        # Built ONCE, here, and read twice: the manifest below names what it
+        # attaches, and the text view further down is projected from the very
+        # blocks it built. Two builds of one message is two answers to what
+        # the extractor is sent, and the encoding a crop pays for is spent
+        # again for the second.
+        extractor_blocks, attached = self._extractor_message()
         attached_exhibits = [self._exhibit_manifest_entry(label, document)
                              for label, document in attached]
 
@@ -1128,12 +1133,13 @@ class Orchestrator:
         review_system = (self._render_review_system_text()
                          if self.final_review else None)
 
-        # The extractor's user message, rendered by the same helper that
-        # captures it into a session, so the preview cannot say one thing and
-        # the message another. Text-only: an image block is rendered as the
-        # label text it is attached under, which is the most a written report
-        # can carry of a crop, and the exhibits block below itemises them.
-        user_message = self._render_user_prompt_text()
+        # The extractor's user message, projected from the blocks built above
+        # by the same helper that captures it into a session, so the preview
+        # cannot say one thing and the message another. Text-only: an image
+        # block is rendered as the label text it is attached under, which is
+        # the most a written report can carry of a crop, and the exhibits
+        # block below itemises them.
+        user_message = render_message_text(extractor_blocks, attached)
         # The reviewer's, on the same terms and from the same construction the
         # review turn sends. Its exhibits are guarded on the REVIEWER's model,
         # so this is what that role is actually sent.

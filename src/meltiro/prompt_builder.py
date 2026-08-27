@@ -264,18 +264,30 @@ def supplement_blocks(supplement, captions=None, notes=None, tables=None):
         blocks.append({"type": "text",
                        "text": image_label_text(label, captions, notes,
                                                 tables)})
-        blocks.append({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": "image/png",
-                "data": base64.b64encode(png_bytes).decode("ascii"),
-            },
-        })
+        blocks.append(image_block(png_bytes))
 
     blocks.append({"type": "text",
                    "text": supplement_close(supplement["name"])})
     return blocks
+
+
+def image_block(png_bytes):
+    """One crop as a content block: the image part a role is sent.
+
+    ONE definition, because every message that carries a crop carries it in
+    this shape — the extractor's opening message, a supplement's section
+    inside it, the reviewer's, and the crop the checker is handed again for a
+    citation. It is also the one place a crop is encoded, so the cost of
+    encoding one is paid exactly where a message attaches it.
+    """
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": base64.b64encode(png_bytes).decode("ascii"),
+        },
+    }
 
 
 def image_label_text(label, captions=None, notes=None, tables=None):
@@ -620,14 +632,7 @@ def build_initial_user_blocks(study_id, paper_text, figures,
         blocks.append({"type": "text",
                        "text": image_label_text(label, image_captions,
                                                 image_notes, image_tables)})
-        blocks.append({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": "image/png",
-                "data": base64.b64encode(png_bytes).decode("ascii"),
-            },
-        })
+        blocks.append(image_block(png_bytes))
 
     # Every supplement, each in its own delimited section after the article.
     # They sit inside the cached prefix, so a bundle carrying supplementary
@@ -727,14 +732,7 @@ def build_review_user_blocks(study_id, paper_text, figures,
         blocks.append({"type": "text",
                        "text": image_label_text(label, image_captions,
                                                 image_notes, image_tables)})
-        blocks.append({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": "image/png",
-                "data": base64.b64encode(png_bytes).decode("ascii"),
-            },
-        })
+        blocks.append(image_block(png_bytes))
 
     # Before the extraction output, so the reviewer has read every document
     # the extractor was given by the time it is shown what to review.

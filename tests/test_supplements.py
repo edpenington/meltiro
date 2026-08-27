@@ -1601,3 +1601,57 @@ class TestTheHeadersDescribeTheMessageTheyOpen:
         _, reviewer = self._headers(self.SUPPLEMENT)
         assert "Read the paper and every exhibit attached to it" in reviewer
         assert "examine the figures" not in reviewer
+
+
+class TestTheDryRunBuildsEachMessageOnce:
+    """The preview is one construction of each message, read twice.
+
+    `dry_run_report` built the extractor's message for its exhibit manifest,
+    threw the blocks away, and built it again for the text view — two answers
+    to what the extractor is sent, agreeing only until one of them is edited.
+    Each crop was encoded once per build, so a bundle with two crops and the
+    reviewer on paid six encodings for the four attachments the report
+    describes.
+    """
+
+    def _report(self, config_dir, bundle_dir, out_dir):
+        from meltiro.bundle import load_bundle
+        from meltiro.checker import CheckerConfig
+        from meltiro.config_bundle import load_config_bundle
+        from meltiro.orchestrator import Orchestrator
+
+        previewer = Orchestrator(
+            load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+            extractor_model="claude-opus-4-8",
+            checker_config=CheckerConfig(max_tokens=1024,
+                                         checker_model="claude-sonnet-4-6"),
+            review_model="claude-opus-4-8",
+            extractor_max_tokens=4096, review_max_tokens=4096,
+            dry_run=True)
+        return previewer.dry_run_report()
+
+    def test_each_crop_is_encoded_once_per_message_that_attaches_it(
+            self, config_dir, bundle_supplemented_dir, tmp_path, capsys,
+            monkeypatch, attached_crops):
+        from meltiro import prompt_builder
+
+        encoded = []
+        real = prompt_builder.image_block
+
+        def counting(png_bytes):
+            encoded.append(png_bytes)
+            return real(png_bytes)
+
+        monkeypatch.setattr(prompt_builder, "image_block", counting)
+
+        report = self._report(config_dir, bundle_supplemented_dir,
+                              tmp_path / "preview")
+        capsys.readouterr()
+
+        # What the report says it previews: the extractor's attachments and
+        # the reviewer's. Counted off the two messages the report renders,
+        # not off the bundle, so the expected number is the report's own.
+        attached = len(report["attached_exhibits"])
+        assert attached == 2, report["attached_exhibits"]
+        assert report["review_user_message"] is not None
+        assert len(encoded) == attached * 2
