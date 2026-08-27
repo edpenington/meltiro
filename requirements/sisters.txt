@@ -14,7 +14,8 @@
 # repo's morning rather than the commit under test.
 #
 # alteksto owns the paper bundle format and validates a manifest against
-# EXACTLY the schema version its release declares, so moving this pin is a
+# EXACTLY the schema version its release declares (checked against the pinned
+# 0.3.0: `SCHEMA_VERSION` in its `bundle.py`), so moving this pin is a
 # format upgrade: the fixtures under tests/fixtures/ are built to the pinned
 # release's schema, and any bump belongs in the same commit as their rebuild.
 # tests/test_dependency_floors.py asserts the installed distribution matches

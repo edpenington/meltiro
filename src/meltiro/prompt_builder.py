@@ -7,12 +7,16 @@ reference lists substituted into both halves. Nothing about the paper is in
 it, so one config yields one system message however many studies it extracts.
 The field catalogue is NOT in it either; it lives in the tool `input_schema`s,
 which are built from the extraction template (see `meltiro.tools`).
-The initial user message is also cached: paper text + every cropped image,
-each image under its label and the paper's caption for it, which is where a
-role learns what an `<img>` citation may name, with the exhibit's printed
-footnote and its transcription where the bundle carries them — and, where the
-study supplies none, the statement that none accompany it, so exhibit presence
-is a fact of the message either way. Both get
+The initial user message is also cached: the paper text; every cropped image
+of the article's, each under its label and the paper's caption for it, which
+is where a role learns what an `<img>` citation may name, with the exhibit's
+printed footnote and its transcription where the bundle carries them — or,
+where the article supplies none, the notice that says so, `NO_EXHIBITS_NOTICE`
+for a study with no crops at all and `NO_ARTICLE_EXHIBITS_NOTICE` where a
+supplement supplies the only ones, so exhibit presence is a fact of the
+message either way; and then each supplement in a delimited section of its own
+(`supplement_blocks`), carrying its prose and its exhibits on the same terms
+and a notice in place of whichever it lacks. Both get
 `cache_control: ephemeral` markers so turns 2..N pay the 0.1x cache-read rate
 on the bulk of the prompt.
 
@@ -30,7 +34,8 @@ the engine's half closes its own `<extractor>` or `<reviewer>` tag, so the seam
 is marked by the prompt file rather than by wording composed around it.
 
 Nothing the reviewer is HANDED names a checker. It is shown the paper, the
-figures, and the assembled extraction output, and nothing else: a challenge is
+exhibits, the supplementary material, and the assembled extraction output, and
+nothing else: a challenge is
 a per-field note delivered in the tool result of a write the reviewer itself
 made, never a preamble to the review and never a report on the extractor's
 run. What the reviewer's engine prompt says about that protocol is the
@@ -152,7 +157,7 @@ EMPTY_ASSISTANT_PLACEHOLDER = "(the model returned no text or tool call.)"
 # about the machinery, so the message is where it is stated: a role reads what
 # accompanies this study rather than inferring it from a message that simply
 # stops after the paper text. Every role can read a crop — a run whose model
-# cannot is refused at startup — so this now says one thing only: the STUDY
+# cannot is refused at startup — so this says one thing only: the STUDY
 # supplies none.
 NO_EXHIBITS_NOTICE = "(no cropped figures or tables accompany this study)"
 
@@ -167,8 +172,8 @@ NO_ARTICLE_EXHIBITS_NOTICE = (
     "supplementary material's follow in their own sections)")
 
 
-# What introduces an exhibit's printed footnote where the manifest records
-# one. A word rather than a tag, because the line sits in a message a model
+# What introduces an exhibit's printed footnote where the bundle's declaration
+# records one. A word rather than a tag, because the line sits in a message a model
 # reads rather than in a structure it parses, and it names what the words are:
 # the paper's own footnote to that exhibit, not an instruction from the
 # engine.
@@ -297,8 +302,8 @@ def image_label_text(label, captions=None, notes=None, tables=None):
     `<img>label</img>` citation must contain; the paper's own caption after
     it, so a model reading `[table_01]` can tell which crop it is looking at
     without guessing; on its own line the footnote the paper prints under
-    the exhibit, where the manifest records one; and after that the exhibit's
-    transcription, where the bundle carries one. The crop carries that
+    the exhibit, where the bundle's declaration records one; and after that
+    the exhibit's transcription, where the bundle carries one. The crop carries that
     footnote as pixels and `text.md` does not carry it at all, so supplying it
     as text is what lets a model read a table's small print without resolving
     it off the image — and it is why the engine prompts say a fact taken from
@@ -324,9 +329,11 @@ def image_label_text(label, captions=None, notes=None, tables=None):
     dispatcher matches a citation on. A label no map has an entry for renders
     as the bare label, which is what a caller with no maps at all gets.
 
-    One definition, used by the message builders and by the text-only render
-    the session captures, so the recorded prompt cannot drift from the
-    message.
+    One definition, used wherever the extractor's or the reviewer's message
+    introduces a crop — the article's blocks and a supplement's section alike
+    — so the two roles read an exhibit introduced one way; the text view a
+    session records is projected from those same blocks
+    (`render_message_text`), so it cannot drift from the message.
     """
     key = normalise_label(label)
     caption = (captions or {}).get(key)
@@ -513,11 +520,12 @@ def message_figure_labels(figures, supplements=None):
 
     The article's figure sequence followed by each supplement's, which is the
     order `build_initial_user_blocks` and `build_review_user_blocks` emit
-    their image blocks in. ONE definition, because two consumers depend on it
-    and a second answer would be a second story about one message: a text view
-    pairs labels to image blocks by position, and the dry run's exhibit
-    manifest names each crop by the document it came out of. Neither derives
-    the sequence itself.
+    their image blocks in. ONE definition, because three consumers depend on
+    it and a second answer would be a second story about one message: a text
+    view pairs labels to image blocks by position, the dry run's exhibit
+    manifest names each crop by the document it came out of, and the
+    session's exhibit record (`Orchestrator._attached_exhibits_record`) is
+    keyed by it. None of them derives the sequence itself.
     """
     attached = [(label, None) for label, _ in figures]
     for supplement in supplements or []:
@@ -539,10 +547,11 @@ def render_message_text(blocks, image_labels):
     `image_labels` is `message_figure_labels`' sequence for those blocks, and
     is consumed one entry per image block. An `image` block carries the crop's
     bytes and no label, so the label has to come from the sequence that built
-    it; a caller passing a re-sorted, re-cased or short sequence is naming
-    attachments the message never carried, and the checks below refuse it
-    rather than writing a wrong label. A bare label is accepted too, for a
-    caller that has only the names.
+    it. What the checks below refuse is a sequence of the wrong LENGTH — more
+    image blocks than labels, or labels left over; the spelling and the order
+    of the labels are the sequence's own, which is why it has to be the one
+    the message was built from. A bare label is accepted too, for a caller
+    that has only the names.
     """
     labels = iter([entry[0] if isinstance(entry, tuple) else entry
                    for entry in image_labels])
@@ -610,9 +619,11 @@ def build_initial_user_blocks(study_id, paper_text, figures,
     Returns a list of content blocks. The LAST block carries
     cache_control: ephemeral so the whole user message caches.
 
-    An empty `figures` gets `NO_EXHIBITS_NOTICE` in their place, so a role
-    reads what accompanies this study either way rather than inferring the
-    absence from a message that simply stops.
+    An empty `figures` gets a notice in their place — `NO_EXHIBITS_NOTICE`,
+    or `NO_ARTICLE_EXHIBITS_NOTICE` where a supplement supplies crops (see
+    `_no_figures_blocks`) — so a role reads what accompanies this study
+    either way rather than inferring the absence from a message that simply
+    stops.
     """
     blocks = []
     blocks.append({"type": "text",
@@ -687,13 +698,15 @@ def build_review_user_blocks(study_id, paper_text, figures,
                              supplements=None):
     """Build the user content blocks for the final-review pass.
 
-    The reviewer sees the paper text + all cropped images, each under its
-    label, the paper's caption for it, its printed footnote where the
-    manifest records one and its transcription where the bundle carries one,
-    + the assembled extraction output as
-    a JSON block, framed as "review and confirm or revise". With no images to
-    attach it reads `NO_EXHIBITS_NOTICE` where they would have been, on the
-    same terms as the extractor. Last block carries cache_control.
+    The reviewer sees the paper text + the article's cropped images, each
+    under its label, the paper's caption for it, its printed footnote where
+    the bundle's declaration records one and its transcription where the
+    bundle carries one, + each supplement in a section of its own, + the
+    assembled extraction output as a JSON block, framed as "review and
+    confirm or revise". With no article images to attach it reads
+    `NO_EXHIBITS_NOTICE`, or `NO_ARTICLE_EXHIBITS_NOTICE` where a supplement
+    supplies crops, where they would have been, on the same terms as the
+    extractor. Last block carries cache_control.
 
     Nothing here reveals that a checker exists: no challenge, no rationale,
     no count of contested cells. The reviewer forms its own view — the

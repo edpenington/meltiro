@@ -381,9 +381,11 @@ class Session:
 
         - `tool_definitions.json`: the tool schema as sent
         - `system_prompt.txt`: the rendered EXTRACTOR system message text
-        - `user_prompt.txt`: the rendered user-message text portion
-          (paper text, then each attached exhibit under its label and
-          caption, or the statement that none accompany the study)
+        - `user_prompt.txt`: the rendered user-message text portion — the
+          paper text; each attached exhibit under its label, its caption,
+          its printed footnote and its content as text where the bundle
+          carries them, or the statement that none accompany the study; and
+          each supplement in its own section
         - `review_system_prompt.txt`: the rendered reviewer system message,
           absent when the reviewer stage is off
         - `checker_system_prompt.txt`: the rendered checker system message,
@@ -581,11 +583,10 @@ class Session:
             # stage fingerprint (checker_fp / review_fp) above, and its model
             # may be null too.
             "structure": structure or {},
-            # The PAPER's axes, in with the first write. A session written
-            # without them exists in `in_progress` describing no input, and a
-            # kill in that gap leaves one that can never be resumed — refused
-            # for axes it does not record, with a message that blames the
-            # engine for a session the engine had just made.
+            # The PAPER's axes, in with the first write. A session that
+            # existed without them would be `in_progress` describing no
+            # input, and a kill in that gap would leave one no bundle can
+            # resume, since no bundle hashes to a value never written.
             **(paper_axes or {}),
             # The operator's decoding block per role, verbatim, as the config
             # bundle wrote it; a role that wrote none is absent. Its
@@ -733,8 +734,8 @@ class Session:
         if expected_bundle is not None:
             current = bundle_fingerprint(expected_bundle)
             # An axis the session never recorded is UNDETERMINED, not moved.
-            # A session started before an axis existed has no value to
-            # compare, and reading the absent key as a mismatch would report
+            # A record carrying no value for an axis has nothing to compare,
+            # and reading the absent key as a mismatch would report
             # a paper that changed and prescribe a fix that cannot work —
             # no bundle hashes to None, so re-pointing `--paper` at the
             # original directory returns the same refusal. The engine axis is
@@ -782,11 +783,12 @@ class Session:
                     for axis in moved)
                 raise ResumeRefused(
                     f"the paper bundle changed ({detail}). Refusing to "
-                    f"resume: the conversation being replayed quotes the text "
-                    f"and figures this session started with, and its recorded "
-                    f"evidence was verified against them. Point --paper at "
-                    f"the original bundle, or start a fresh session against "
-                    f"the new one."
+                    f"resume: the conversation being replayed was built from "
+                    f"the material this session started with — its text, "
+                    f"crops, manifest, transcriptions and supplements — and "
+                    f"its recorded evidence was verified against it. Point "
+                    f"--paper at the original bundle, or start a fresh "
+                    f"session against the new one."
                 )
         s = cls(session_dir, meta)
         # A hard kill (power loss) mid-append can leave the last line of the

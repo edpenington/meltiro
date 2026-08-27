@@ -376,9 +376,10 @@ class Orchestrator:
         self.image_captions = {
             normalise_label(label): caption
             for label, caption in bundle.all_exhibits().items()}
-        # The footnote each exhibit prints, where the manifest records one, on
-        # the same key. Paper input on the same terms as the captions, and
-        # carried separately because only some exhibits have one.
+        # The footnote each exhibit prints, where the bundle's declaration
+        # records one, on the same key. Paper input on the same terms as the
+        # captions, and carried separately because only some exhibits have
+        # one.
         self.image_notes = {
             normalise_label(label): note
             for label, note in bundle.all_exhibit_notes().items()}
@@ -428,11 +429,11 @@ class Orchestrator:
         # lookup happens to run first.
         self._refuse_unworkable_decoding()
 
-        # Declared per-role image capability, from the registry. Every
-        # extractor gets no image parts and no label blocks: its message states
-        # that none accompany the study, and its dispatcher validates against
-        # an empty label set, so citing an image it never saw fails as an
-        # unknown label. Checker and reviewer guard on their own role models.
+        # The extractor model's declared image capability, from the registry.
+        # It rides in the extractor's structure block (see
+        # `fingerprint.structure_hash`); a run whose model lacks it is refused
+        # by `_startup_capability_guard` before a session exists, so no
+        # message is ever built without the crops.
         self.extractor_supports_images = model_supports_images(
             self.extractor_model)
 
@@ -760,8 +761,7 @@ class Orchestrator:
         tool_definitions = get_tool_definitions(self.template)
         # Built ONCE. The conversation starts from these blocks and the record
         # is their text view, so the message sent and the message recorded are
-        # one object's contents — and the crops are base64-encoded once rather
-        # than encoded twice and thrown away once.
+        # one object's contents — and each crop is base64-encoded once.
         self.initial_user_blocks, message_labels = self._extractor_message()
         rendered_user_prompt = render_message_text(
             self.initial_user_blocks, message_labels)
@@ -1083,10 +1083,9 @@ class Orchestrator:
         #
         # The manifest and nothing more. The caption, the printed footnote and
         # the content as text all appear in the USER MESSAGE section above,
-        # verbatim, in the block each belongs to — this block used to render
-        # them a second time, which was a second answer to what an exhibit
-        # arrives with and, once a transcription rode along, the same table
-        # printed twice on one report.
+        # verbatim, in the block each belongs to; printing them here as well
+        # would be a second answer to what an exhibit arrives with, and the
+        # same table printed twice on one report.
         # Built ONCE, here, and read twice: the manifest below names what it
         # attaches, and the text view further down is projected from the very
         # blocks it built. Two builds of one message is two answers to what
@@ -1118,13 +1117,13 @@ class Orchestrator:
         # The extractor's user message, projected from the blocks built above
         # by the same helper that captures it into a session, so the preview
         # cannot say one thing and the message another. Text-only: an image
-        # block is rendered as the label text it is attached under, which is
-        # the most a written report can carry of a crop, and the exhibits
-        # block below itemises them.
+        # block is rendered as a placeholder naming the crop's file
+        # (`framing.image_placeholder`), which is the most a written report
+        # can carry of one, and the exhibits block below itemises them.
         user_message = render_message_text(extractor_blocks, attached)
         # The reviewer's, on the same terms and from the same construction the
-        # review turn sends. Its exhibits are guarded on the REVIEWER's model,
-        # so this is what that role is actually sent.
+        # review turn sends. Its exhibits are the whole bundle's, so this is
+        # what that role is sent.
         review_user_message = (
             render_message_text(*self._review_message(
                 self.REVIEW_OUTPUT_PLACEHOLDER))
@@ -2676,9 +2675,10 @@ class Orchestrator:
                  # put a table in meta once per attachment. The flag is what
                  # the transcript's figures table answers "was this cell read
                  # as text or off pixels" from, per exhibit, without a reader
-                 # going back through the prompt. `tables_fp` says WHICH
-                 # transcriptions the bundle held; this says which of them the
-                 # message actually carried.
+                 # going back through the prompt. `tables_fp` and
+                 # `supplements_fp` say WHICH transcriptions the bundle held,
+                 # the article's and each supplement's; this says, per crop
+                 # attached, whether the message carried one beside it.
                  "transcribed": normalise_label(label) in self.image_tables}
                 for label, document in labels]
 
@@ -2872,11 +2872,12 @@ class Orchestrator:
             for role, model, key in blind)
         raise AgenticExtractionError(
             f"Image input is not optional in this pipeline: {named} cannot "
-            f"accept images. Every role reads the paper's cropped exhibits — "
-            f"a value taken from a table is cited as `<img>label</img>` and "
-            f"checked against the crop it names — so a text-only model would "
-            f"be asked for evidence it cannot see. Configure a model with "
-            f"image input for every enabled stage."
+            f"accept images. The extractor and the reviewer are shown every "
+            f"cropped exhibit the bundle supplies, and the checker the one a "
+            f"citation names — a value taken from a table is cited as "
+            f"`<img>label</img>` and checked against the crop it names — so "
+            f"a text-only model would be asked for evidence it cannot see. "
+            f"Configure a model with image input for every enabled stage."
         )
 
     def _startup_identity_guard(self):
@@ -3919,8 +3920,8 @@ class Orchestrator:
                 # validator will hold its verdict's field to.
                 reference_lists=self.reference_lists,
                 figures=checker_figures,
-                # The footnote each attached crop prints, where the manifest
-                # records one. It is inside the crop already, so it adds no
+                # The footnote each attached crop prints, where the bundle's
+                # declaration records one. It is inside the crop already, so it adds no
                 # context to the checker's narrow view; it makes the smallest
                 # print on the exhibit legible without resolving it off pixels.
                 exhibit_notes=checker_notes,

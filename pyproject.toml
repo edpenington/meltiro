@@ -40,14 +40,17 @@ dependencies = [
     # The paper bundle format: the specification of what a run is given, and
     # the code that enforces it. meltiro reads bundles and does not define
     # them, so the definition is imported: `load_bundle` refuses behind
-    # `alteksto.bundle.validate_bundle` and enumerates `figures/` through
-    # `alteksto.bundle.figure_files`, so what this package accepts, and what
-    # it then reads off the directory, are that specification's answers.
-    # Anyone building a bundle builds to alteksto, which is also where a
-    # bundle is produced from a PDF.
+    # `alteksto.bundle.validate_bundle` first, and enumerates `figures/`
+    # through `alteksto.bundle.figure_files`, so nothing this package accepts
+    # is outside that specification and what it reads off the directory is
+    # that specification's answer. What it refuses beyond the format — three
+    # cases of its own, `meltiro.bundle.consumer_problems` — is this
+    # pipeline's business, not the format's. Anyone building a bundle builds
+    # to alteksto, which is also where a bundle is produced from a PDF.
     #
     # The floor is a FORMAT floor: alteksto declares one schema version per
-    # release and validates a manifest against exactly that number, so an
+    # release and validates a manifest against exactly that number (checked
+    # against the pinned 0.3.0, `SCHEMA_VERSION` in its `bundle.py`), so an
     # install below the floor does not read the format producers write — it
     # refuses every bundle, and it refuses them as a manifest error rather
     # than as anything a reader would recognise as a version mismatch. The

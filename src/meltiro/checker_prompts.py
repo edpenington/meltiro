@@ -578,8 +578,8 @@ def _image_label_block(label, notes=None, tables=None):
     """The text block that precedes an attached image, so the checker can
     correlate the PNG with the image reference in the text body.
 
-    The label alone, and where the manifest records the exhibit's printed
-    footnote, that footnote under it. A footnote is normally printed on the
+    The label alone, and where the bundle's declaration records the exhibit's
+    printed footnote, that footnote under it. A footnote is normally printed on the
     crop as well, in the smallest print on it, so supplying it as text is the
     exhibit's own qualifications made legible rather than context from outside
     the exhibit — which is what keeps it on the right side of the checker's
@@ -726,7 +726,7 @@ def build_checker_user_message(
     # checker reads the question after the image it is about; a tiny "[label]"
     # block precedes each image so the checker can correlate them with the
     # references in the text body, carrying the exhibit's printed footnote
-    # where the manifest records one.
+    # where the bundle's declaration records one.
     if image_attach_labels and figures:
         image_blocks = []
         for label in image_attach_labels:

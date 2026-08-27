@@ -638,9 +638,10 @@ class TestItReadsStartToFinish:
         """A paper supplying no crops, and the sentence a reader is given.
 
         It is the whole of what section 2.6 says for such a run, so it has to
-        carry the reason as well as the fact: every role in a run reads the
-        paper's exhibits, and a run whose model cannot is refused before it
-        starts, so a bundle supplying none is the only way here.
+        carry the reason as well as the fact: the extractor and the reviewer
+        are shown every exhibit, the checker the one a citation names, and a
+        run whose model cannot read one is refused before it starts, so a
+        bundle supplying none is the only way here.
         """
         orch = _orch(config_dir, bundle_unicode_dir, tmp_path / "runs")
         orch.prepare_new_session()
@@ -648,11 +649,30 @@ class TestItReadsStartToFinish:
                            "### 2.6 The figures", "### 2.7 ")
         assert (
             "No figures were attached to the extractor's prompt: the paper "
-            "bundle supplies none. Every role in a run reads the paper's "
-            "exhibits, so a run configured with a model that cannot is "
-            "refused before it starts — there is no other reason this section "
-            "can be empty."
+            "bundle supplies none. The extractor and the reviewer are shown "
+            "every exhibit a bundle supplies and the checker the one a "
+            "citation names, so a run configured with a model that cannot "
+            "read one is refused before it starts — there is no other reason "
+            "this section can be empty."
         ) in figures
+
+    @pytest.mark.parametrize("checks,said", [(2, True), (0, False)])
+    def test_2_6_says_a_crop_went_to_the_checker_only_when_one_ran(
+            self, config_dir, bundle_minimal_dir, tmp_path, checks, said):
+        # The sentence describes a call, so it is there for a run that makes
+        # one and absent for a run with the checker off: a document saying a
+        # crop was sent to a stage that never ran would be describing another
+        # run.
+        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+                     max_checks_per_field=checks)
+        orch.prepare_new_session()
+        # Bounded by the next top-level section: with the checker off, the
+        # subsections after 2.6 are not the same ones.
+        figures = _between(render_transcript(orch.session.session_dir),
+                           "### 2.6 The figures", "## 3. The extraction")
+        sentence = ("A field whose evidence cites one of these labels had "
+                    "the crop itself sent to the checker as its evidence.")
+        assert (sentence in figures) is said
 
     def test_2_6_tells_no_footnote_apart_from_no_footnotes_recorded(
             self, session):

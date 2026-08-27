@@ -809,10 +809,10 @@ class _Renderer:
         self._block(_table(
             ["Role", "Configured", "Reported by the provider", "Decoding"],
             rows))
-        # Only a session recorded before image input became a requirement
-        # carries this: a run configured with a text-only model is refused at
-        # startup now, so no new session can populate it. Read here because a
-        # session that did record one is still rendered by this view.
+        # A run configured with a text-only model is refused at startup, so
+        # no session this engine writes carries `images_omitted`. Read here
+        # because a session that does record one is still rendered by this
+        # view, and the sentence it earns is the one below.
         omitted = meta.get("images_omitted") or {}
         if omitted:
             roles = ", ".join(f"`{r}`" for r in sorted(omitted))
@@ -870,7 +870,8 @@ class _Renderer:
         self._p(
             "And the paper the run was asked of. `bundle_fp` folds the five "
             "axes under it; each of those moves only for its own part of the "
-            "bundle, which is what lets a refused resume name one file."
+            "bundle, which is what lets a refused resume name the part that "
+            "moved."
         )
         self._p()
         self._block(_kv_table(["Paper axis", "Value"], [
@@ -1185,10 +1186,11 @@ class _Renderer:
             "instrument-extractor-user",
             "2.2 The extractor's first user message",
             self.s.instrument["extractor_user"],
-            "The text portion of the opening user message: the paper text, "
-            "and each attached exhibit's label and caption. The figures "
-            "themselves went alongside it as image parts, and are listed in "
-            "2.6.",
+            "The text portion of the opening user message: the paper text; "
+            "each attached exhibit's label, its caption, its printed footnote "
+            "and its content as text where the bundle carries them; and each "
+            "supplement in a section of its own. The figures themselves went "
+            "alongside it as image parts, and are listed in 2.6.",
         )
         self._render_prompt(
             "instrument-review-system",
@@ -1387,24 +1389,31 @@ class _Renderer:
         if not exhibits:
             self._p(
                 "No figures were attached to the extractor's prompt: the "
-                "paper bundle supplies none. Every role in a run reads the "
-                "paper's exhibits, so a run configured with a model that "
-                "cannot is refused before it starts — there is no other "
-                "reason this section can be empty."
+                "paper bundle supplies none. The extractor and the reviewer "
+                "are shown every exhibit a bundle supplies and the checker "
+                "the one a citation names, so a run configured with a model "
+                "that cannot read one is refused before it starts — there is "
+                "no other reason this section can be empty."
             )
             self._p()
         else:
+            checker_on = (self.s.meta.get("structure") or {}).get("checker")
             self._p(
                 "The cropped figures attached to the extractor's prompt as "
                 "image parts, each under the caption the paper prints beside "
-                "it, and the footnote it prints under it where the manifest "
-                "records one. The document column says which document each "
-                "crop came out of: the article, or the supplement that "
+                "it, the footnote it prints under it where the bundle's "
+                "declaration records one, and whether its content rode with "
+                "the crop as text. The document column says which document "
+                "each crop came out of: the article, or the supplement that "
                 "printed it. A supplement is a separate document from the "
                 "article and is often not reviewed to its standard, so a "
-                "value read from one is a claim about that document. A field "
-                "whose evidence cites one of these labels had the image "
-                "itself sent to the checker as its evidence."
+                "value read from one is a claim about that document."
+                # True only of a run with a checker: with the stage off no
+                # field is sent anywhere, and the sentence would describe a
+                # call this run never made.
+                + (" A field whose evidence cites one of these labels had "
+                   "the crop itself sent to the checker as its evidence."
+                   if checker_on else "")
             )
             self._p()
             rows = [[f"`{e['label']}`",
@@ -1426,10 +1435,9 @@ class _Renderer:
                      _cell(_present(e["notes"], absent="*(none printed)*")
                            if "notes" in e else _present(None)),
                      # Whether the exhibit's content rode with the crop as
-                     # text. The record carries it at every diagnostics level
-                     # and nothing read it, so the one question it answers —
-                     # was this cell read as text or off pixels — could not be
-                     # answered from the document a reader is handed.
+                     # text, which is what answers, per exhibit, whether a
+                     # cell was read as text or off pixels — without a reader
+                     # going back through the recorded prompt for it.
                      ("yes" if e.get("transcribed") else "no")
                      if "transcribed" in e else _present(None),
                      _code_cell((hashes.get(e["label"]) or {}).get("sha256")),

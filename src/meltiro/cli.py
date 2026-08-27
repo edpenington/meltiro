@@ -1399,7 +1399,7 @@ def _cmd_validate_bundle(args):
                 print(f"  - [{source}] {problem}")
             if all(source == "format" for source, _ in problems):
                 # Said rather than implied: a directory the format rejects
-                # cannot be read far enough to ask this pipeline's own two
+                # cannot be read far enough to ask this pipeline's own three
                 # questions of it, so silence here is not a clean bill.
                 print("  (this pipeline's own checks did not run: fix the "
                       "format problems above and validate again)")

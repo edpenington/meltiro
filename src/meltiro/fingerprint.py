@@ -280,9 +280,12 @@ def structure_hash(max_checks_per_field, final_review=True,
     reviewer toggle and whether the checker also gates the REVIEWER's tool
     calls; setting `check_reviewer_edits` with either stage off still records
     a distinct structure. `supports_images` is the stage model's declared
-    image capability — meltiro behaviour (no image parts sent, the label list
-    rendered as none-available), not a wire-decoding parameter, so it stays
-    here rather than in the identity block.
+    image capability, a property of the model the role is assigned and not a
+    wire-decoding parameter, so it stays here rather than in the identity
+    block. A run whose model lacks it is refused before a session exists
+    (`Orchestrator._startup_capability_guard`), so the `_noimages` shape is
+    one no session records; keeping it in the preimage is what keeps that
+    refused configuration distinct from the one that runs.
     """
     base = f"checks{max_checks_per_field}"
     if not final_review:
@@ -520,7 +523,8 @@ def bundle_fingerprint(bundle):
         the loader parsed it, so an edited title, id, summary or exhibit
         caption moves it while a reformat or a key reordering does not.
       - `tables_fp`: SHA-256 over the ARTICLE's table transcriptions as sorted
-        `(label, sha256-of-bytes)` pairs, on exactly `figures_fp`'s terms, so
+        `(label, sha256-of-the-text)` pairs, on `figures_fp`'s terms with the
+        text a role is shown standing where a crop's bytes do, so
         a re-transcribed cell, a transcription added to an exhibit that had
         none, or one withdrawn all move it. A bundle transcribing nothing
         folds in `ABSENT_STAGE`, making "this paper supplies no
@@ -528,11 +532,13 @@ def bundle_fingerprint(bundle):
         payload — and telling that apart from a bundle whose transcriptions
         happen to hash to nothing.
       - `supplements_fp`: SHA-256 over the supplementary material as sorted
-        `(name, title, text-digest, crops, transcriptions)` entries, so a
+        `(name, title, text-digest, exhibit captions, exhibit footnotes,
+        crops, transcriptions)` entries (see `_supplement_payload`), so a
         supplement arriving, a supplement withdrawn, a re-crop inside one, a
-        re-transcription inside one, or an edit to its prose or its printed
-        title all move it. A bundle carrying none folds in `ABSENT_STAGE`.
-        It is a SEPARATE component rather than a contribution to the three
+        re-transcription inside one, or an edit to its prose, its printed
+        title, a caption or a footnote all move it. A bundle carrying none
+        folds in `ABSENT_STAGE`.
+        It is a SEPARATE component rather than a contribution to the four
         above, and that is the whole point of the shape: `text_fp` and
         `manifest_fp` stay the ARTICLE's, so a consumer that
         identifies a paper by them — the screening side does — is untouched
@@ -601,8 +607,8 @@ def _supplement_payload(bundle):
     shown out of it: the name and the printed title, a digest of the prose
     (a digest rather than the prose itself, so the preimage stays a fixed
     size whatever a supplement runs to), each exhibit's caption and printed
-    footnote, and its crops and transcriptions as `figures_fp`'s own
-    (label, digest) pairs.
+    footnote, its crops as `figures_fp`'s own (label, digest) pairs, and its
+    transcriptions as `tables_fp`'s.
 
     `None` for a supplement that prints no prose, which is a different fact
     from an empty one and hashes differently from it.
@@ -610,10 +616,11 @@ def _supplement_payload(bundle):
     The captions and footnotes are here because `supplements.json` is hashed
     NOWHERE ELSE. The article's are covered by `manifest_fp`, which digests
     `manifest.json` whole, and a supplement's declaration has no such
-    wholesale cover — so free prose that every role is shown, and that says
-    what an exhibit reports, would otherwise move no axis at all. A caption
-    edited from "median" to "mean" tells three roles the exhibit reports
-    something the crop does not, and this is the axis that has to notice.
+    wholesale cover — so free prose the extractor and the reviewer are shown,
+    and that says what an exhibit reports, would otherwise move no axis at
+    all. A caption edited from "median" to "mean" tells both roles that read
+    it the exhibit reports something the crop does not, and this is the axis
+    that has to notice.
     """
     entries = []
     for name in sorted(bundle.supplements):

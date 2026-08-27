@@ -45,12 +45,12 @@ jobs:
       # named: alteksto owns the paper bundle format meltiro reads, direktoro
       # is the provider layer. They are named by TAG, in one file shared with
       # local development, so a green run here was green against the same two
-      # releases a developer ran against. Naming the repositories alone
-      # resolved each default branch's tip, which made this job's verdict a
-      # statement about those repos' morning rather than about the commit
-      # under test — and alteksto validates a manifest against exactly its
-      # release's schema version, so its tip moving is enough to refuse every
-      # fixture here.
+      # releases a developer ran against. A name without a tag resolves a
+      # default branch's tip, which makes a job's verdict a statement about
+      # that repo's morning rather than about the commit under test — and
+      # alteksto validates a manifest against exactly its release's schema
+      # version (checked against the pinned 0.3.0: `SCHEMA_VERSION` in its
+      # `bundle.py`), so a moving tip is enough to refuse every fixture here.
       #
       # The floors in pyproject.toml stay floors: they are what a consumer
       # installing meltiro must have, which is a different question from what
