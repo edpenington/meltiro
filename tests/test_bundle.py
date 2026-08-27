@@ -172,8 +172,8 @@ class TestLoadBundle:
         # that is simply true.
         bundle = PaperBundle(
             root=Path("/nowhere"), study_id="x", title="T", doi=None,
-            summary=None, text="Methods.", figures={}, figure_bytes={},
-            exhibits={})
+            summary=None, text="Methods.", manifest={}, figures={},
+            figure_bytes={}, exhibits={})
         assert bundle.exhibit_notes == {}
 
     def test_frozen(self, bundle_minimal_dir):

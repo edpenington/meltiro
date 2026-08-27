@@ -440,7 +440,7 @@ class TestTheHashCoversWhatTheRoleReads:
 
         assert any(text in b["text"] for b in blocks
                    if b.get("type") == "text")
-        assert _transcription_digests(bundle.tables) == [
+        assert _transcription_digests(bundle.table_text) == [
             ("table_01", expected)]
 
 
@@ -646,7 +646,8 @@ class TestTheMessageAndTheHashReadOneString:
         )
         held = orch.image_tables["table_01"]
         assert held != raw, "the orchestrator read the file raw"
-        digested = dict(_transcription_digests(load_bundle(dst).tables))
+        digested = dict(
+            _transcription_digests(load_bundle(dst).table_text))
         assert digested["table_01"] == hashlib.sha256(
             held.encode("utf-8")).hexdigest()
 

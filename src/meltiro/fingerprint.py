@@ -39,9 +39,7 @@ Supporting hashes: `tool_set_hash`, `field_catalogue_hash`,
 
 import hashlib
 import json
-from pathlib import Path
 
-from meltiro.bundle import read_transcription
 
 
 def _sha256(text):
@@ -518,9 +516,9 @@ def bundle_fingerprint(bundle):
         renamed label all move it. A bundle with no figures folds in the
         module's `ABSENT_STAGE` sentinel, making "this paper supplies no
         crops" a hashed fact rather than the digest of an empty payload.
-      - `manifest_fp`: SHA-256 of `manifest.json`'s canonical JSON, so an
-        edited title, id, summary or exhibit caption moves it while a
-        reformat or a key reordering does not.
+      - `manifest_fp`: SHA-256 of the canonical JSON of `manifest.json` as
+        the loader parsed it, so an edited title, id, summary or exhibit
+        caption moves it while a reformat or a key reordering does not.
       - `tables_fp`: SHA-256 over the ARTICLE's table transcriptions as sorted
         `(label, sha256-of-bytes)` pairs, on exactly `figures_fp`'s terms, so
         a re-transcribed cell, a transcription added to an exhibit that had
@@ -547,14 +545,12 @@ def bundle_fingerprint(bundle):
     `run_fp`. The paper is the run's INPUT; the pair (`run_fp`, `bundle_fp`)
     is the whole of what was asked of what.
 
-    Computed from the loaded bundle. `text_fp`, `figures_fp` and
-    `supplements_fp`' crops are taken from what `load_bundle` read, so the
-    axes name the material the messages of this run actually carry rather
-    than a second reading of the directory. The values go in with the
-    session's first write (`Session.create`, `paper_axes=`) and onto the
-    run-log row.
+    Computed from the loaded bundle and from nothing else: every one of these
+    is taken from what `load_bundle` read, so the axes name the material the
+    messages of this run actually carry rather than a second reading of a
+    directory that can move under them. The values go in with the session's
+    first write (`Session.create`, `paper_axes=`) and onto the run-log row.
     """
-    root = Path(bundle.root)
     # The article's text AS LOADED, which is the string every role is shown.
     # Hashing the file's raw bytes instead would move the paper's identity —
     # and refuse a resume — for a change no role can see, because the loader
@@ -568,19 +564,18 @@ def bundle_fingerprint(bundle):
         canonical_json(pairs) if pairs else ABSENT_STAGE)
 
     # The transcriptions, on `figures_fp`'s terms with one difference: a
-    # transcription is digested as the TEXT a role is shown, through the
-    # reader the message is built with, where a crop is digested as its bytes.
-    # A crop's bytes are the crop; a transcription's file has surrounding
-    # whitespace that no role can observe, so hashing it would move the
-    # paper's identity — and refuse a resume — for a change to something
-    # nobody read.
-    table_pairs = _transcription_digests(bundle.tables)
+    # transcription is digested as the TEXT a role is shown, where a crop is
+    # digested as its bytes. A crop's bytes are the crop; a transcription's
+    # file has surrounding whitespace that no role can observe, so hashing it
+    # would move the paper's identity — and refuse a resume — for a change to
+    # something nobody read.
+    table_pairs = _transcription_digests(bundle.table_text)
     tables_fp = "tables_fp:" + _sha256(
         canonical_json(table_pairs) if table_pairs else ABSENT_STAGE)
 
-    manifest = json.loads(
-        (root / "manifest.json").read_text(encoding="utf-8"))
-    manifest_fp = "manifest_fp:" + _sha256(canonical_json(manifest))
+    # The manifest AS LOADED, which is the document whose captions, footnotes
+    # and identity this run put in front of its roles.
+    manifest_fp = "manifest_fp:" + _sha256(canonical_json(bundle.manifest))
 
     supplements_fp = "supplements_fp:" + _sha256(
         canonical_json(_supplement_payload(bundle))
@@ -631,7 +626,7 @@ def _supplement_payload(bundle):
             "exhibits": sorted(supplement.exhibits.items()),
             "exhibit_notes": sorted(supplement.exhibit_notes.items()),
             "figures": _label_digests(supplement.figure_bytes),
-            "tables": _transcription_digests(supplement.tables),
+            "tables": _transcription_digests(supplement.table_text),
         })
     return entries
 
@@ -642,9 +637,8 @@ def _label_digests(figures):
                   for label, digest in figure_hashes(figures).items())
 
 
-def _transcription_digests(paths):
+def _transcription_digests(markup):
     """Sorted `(label, sha256-of-the-text)` pairs for one map of
-    label -> transcription path."""
+    label -> transcription text."""
     return sorted(
-        (label, _sha256(read_transcription(path)))
-        for label, path in paths.items())
+        (label, _sha256(text)) for label, text in markup.items())

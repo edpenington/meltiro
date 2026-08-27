@@ -319,8 +319,8 @@ def image_label_text(label, captions=None, notes=None, tables=None):
     taken from either is `<img>label</img>`.
 
     `captions`, `notes` and `tables` are label -> text maps
-    (`PaperBundle.exhibits`, `PaperBundle.exhibit_notes`, and the markup read
-    off `PaperBundle.tables`), looked up on the same normalised key the
+    (`PaperBundle.exhibits`, `PaperBundle.exhibit_notes` and
+    `PaperBundle.table_text`), looked up on the same normalised key the
     dispatcher matches a citation on. A label no map has an entry for renders
     as the bare label, which is what a caller with no maps at all gets.
 

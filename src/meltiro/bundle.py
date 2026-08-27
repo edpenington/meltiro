@@ -132,6 +132,8 @@ class Supplement:
     exhibits: dict[str, str]
     exhibit_notes: dict[str, str] = field(default_factory=dict)
     tables: dict[str, Path] = field(default_factory=dict)
+    # Its transcriptions' text, on the article's terms.
+    table_text: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,11 @@ class PaperBundle:
     doi: str | None
     summary: str | None
     text: str
+    # `manifest.json` as parsed, whole. The named fields above are the parts
+    # this pipeline reads by name; this is the document `manifest_fp` digests,
+    # carried so the axis names the manifest the run was handed rather than
+    # whatever the file says by the time the axis is written.
+    manifest: dict
     figures: dict[str, Path]  # label -> png path, sorted by label
     # label -> the crop's bytes, on `figures`' keys and in its order. The
     # crops are read HERE, once, when the bundle is loaded, and every consumer
@@ -168,11 +175,18 @@ class PaperBundle:
     # label -> the path of that exhibit's table transcription, for the
     # exhibits that carry one. Absence is the format's only signal here and a
     # strong one, so it is carried the way the footnote is: a missing key
-    # means the crop is the content, which is what every exhibit meant before
-    # the directory existed. A path rather than the markup, so this stays a
-    # description of the directory and the one read of each file happens
-    # where the message is built.
+    # means the crop is the content. The path is kept for naming the file in a
+    # problem report; what a role reads is `table_text` beside it.
     tables: dict[str, Path] = field(default_factory=dict)
+    # label -> that transcription's text, on `tables`' keys, read HERE by
+    # `read_transcription` and read nowhere else. It is the string the message
+    # carries, the string the checker is handed again for a citation, the
+    # string the loader's refusal inspects and the string `tables_fp` digests,
+    # so those four are one statement about the paper. On the crops' terms
+    # (see `figure_bytes`) and for the crops' reason: a file rewritten while a
+    # run is starting would otherwise reach a role as one table and be hashed
+    # and resumed against as another.
+    table_text: dict[str, str] = field(default_factory=dict)
     # name -> Supplement, ordered by name. Empty for the ordinary paper,
     # which carries the article alone. Kept as its own map rather than
     # merged into the four above: the maps say what an `<img>` label
@@ -222,6 +236,14 @@ class PaperBundle:
         """Every transcription's path, article and supplements."""
         return _merged(self.tables, "tables", self.supplements)
 
+    def all_table_text(self):
+        """Every transcription's text, article and supplements.
+
+        `all_tables()`'s map with the file's content in place of its path,
+        for the consumers that read the table rather than name the file.
+        """
+        return _merged(self.table_text, "table_text", self.supplements)
+
 
 def _merged(article_map, attr, supplements):
     """`article_map` plus the same map from every supplement, by label.
@@ -265,6 +287,7 @@ def _load_supplements(root):
         name = entry["name"]
         path = dirs[name]
         figures = paper_bundle_format.figure_files(path)
+        tables = paper_bundle_format.table_files(path)
         exhibits = sorted(entry["exhibits"], key=lambda e: e["label"])
         # Optional here where the article's is required: a supplement that is
         # a run of data tables prints no prose. Absent is None, never "", so a
@@ -278,7 +301,8 @@ def _load_supplements(root):
                   if text_path.is_file() else None),
             figures=figures,
             figure_bytes=read_crops(figures),
-            tables=paper_bundle_format.table_files(path),
+            tables=tables,
+            table_text=read_transcriptions(tables),
             exhibits={e["label"]: e["caption"] for e in exhibits},
             exhibit_notes={e["label"]: e["notes"] for e in exhibits
                            if "notes" in e},
@@ -348,6 +372,7 @@ def _assemble(root):
     return PaperBundle(
         supplements=_load_supplements(root),
         root=root,
+        manifest=manifest,
         study_id=manifest["id"],
         title=manifest["title"],
         doi=manifest.get("doi"),
@@ -358,6 +383,7 @@ def _assemble(root):
         exhibits=exhibits,
         exhibit_notes=exhibit_notes,
         tables=tables,
+        table_text=read_transcriptions(tables),
     )
 
 
@@ -375,14 +401,30 @@ def read_crops(figures):
             for label, path in figures.items()}
 
 
+def read_transcriptions(tables):
+    """Every transcription in one `label -> path` map, as `label -> text`.
+
+    The one read of a transcription, at load, for the article and each
+    supplement alike, through the one reader below. Keys and order are the
+    map's.
+    """
+    return {label: read_transcription(path)
+            for label, path in tables.items()}
+
+
 def read_transcription(path):
     """An exhibit's content as text, as a role is shown it.
 
     Stripped, because the surrounding whitespace of a file is not part of a
-    table and no role can observe it. One reader, so the string a message
-    carries and the string `tables_fp` digests are the same string: hashing
-    the file's raw bytes instead would move the paper's identity, and refuse a
-    resume, for a change no role could see.
+    table and no role can observe it: hashing the file's raw bytes instead
+    would move the paper's identity, and refuse a resume, for a change no role
+    could see.
+
+    Called once per file, at load, through `read_transcriptions`. The string
+    it returns is carried on the bundle (`PaperBundle.table_text`) and every
+    consumer takes it from there, so the table a message shows, the table the
+    checker is handed again, the table the loader's refusal inspects and the
+    table `tables_fp` digests are one reading of one file.
     """
     return Path(path).read_text(encoding="utf-8").strip()
 
@@ -485,9 +527,8 @@ def consumer_problems(bundle):
         sources.append((f"manifest.json caption for {label!r}", caption))
     for label, note in sorted(bundle.exhibit_notes.items()):
         sources.append((f"manifest.json notes for {label!r}", note))
-    for label, path in sorted(bundle.tables.items()):
-        sources.append((f"tables/{label}.html",
-                        read_transcription(path)))
+    for label, markup in sorted(bundle.table_text.items()):
+        sources.append((f"tables/{label}.html", markup))
     for name, supplement in bundle.supplements.items():
         where = f"supplements/{name}"
         sources.append((f"supplements.json title for {name!r}",
@@ -498,9 +539,8 @@ def consumer_problems(bundle):
                 (f"supplements.json caption for {label!r}", caption))
         for label, note in sorted(supplement.exhibit_notes.items()):
             sources.append((f"supplements.json notes for {label!r}", note))
-        for label, path in sorted(supplement.tables.items()):
-            sources.append((f"{where}/tables/{label}.html",
-                                read_transcription(path)))
+        for label, markup in sorted(supplement.table_text.items()):
+            sources.append((f"{where}/tables/{label}.html", markup))
 
     for where, text in sources:
         # One problem per SOURCE, naming each distinct line once: a separator

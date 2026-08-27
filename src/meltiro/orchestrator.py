@@ -70,7 +70,7 @@ from meltiro.checker_prompts import (
     render_record_identity_context, render_study_identity_context,
     system_message_blocks as checker_sys_blocks,
 )
-from meltiro.bundle import normalise_label, read_transcription
+from meltiro.bundle import normalise_label
 from meltiro.diagnostics import DEFAULT_DIAGNOSTICS, validate_diagnostics
 from meltiro.errors import AgenticExtractionError, truncation_report
 from meltiro.extraction_record import ROLE_REVIEW
@@ -383,16 +383,14 @@ class Orchestrator:
             normalise_label(label): note
             for label, note in bundle.all_exhibit_notes().items()}
         # The transcription each exhibit carries, where the bundle supplies
-        # one, read here and keyed the same way. Read at construction like the
-        # crops beside them, so the message, the recorded prompt and the
-        # checker's copy are the same bytes rather than three reads of a
-        # directory that could move under them. The loader's refusal and
-        # `tables_fp` each read for their own question, through the one
-        # reader (`bundle.read_transcription`), which is what makes the
-        # strings comparable.
+        # one, keyed the same way. The text the bundle read, on the crops'
+        # terms: the message, the recorded prompt, the checker's copy, the
+        # loader's refusal and `tables_fp` are the same string read once, so
+        # the five are one statement about the paper rather than five readings
+        # of a directory that can move between them.
         self.image_tables = {
-            normalise_label(label): read_transcription(path)
-            for label, path in bundle.all_tables().items()
+            normalise_label(label): markup
+            for label, markup in bundle.all_table_text().items()
         }
         # Each crop's BYTES, on that same key: the map a role's citation is
         # resolved through when the crop has to be attached again away from

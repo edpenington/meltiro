@@ -1,20 +1,28 @@
 """One read of the paper, and everything a run says about it taken from it.
 
-A bundle's crops and its text are read when `load_bundle` opens the directory.
-The messages every role is sent, the crop the checker is handed again for a
-citation, the per-crop digests `run.json` records and the paper axes a resume
-is gated on are all taken from what that read produced.
+A bundle's text, its crops, its declaration and its table transcriptions are
+read when `load_bundle` opens the directory, and nothing a run sends or hashes
+is read from that directory again. The messages every role is sent, the crop
+and the transcription the checker is handed again for a citation, the per-crop
+digests `run.json` records and every paper axis a resume is gated on are all
+taken from what that one read produced.
 
 The alternative is several readings of one directory, each honest about the
-moment it happened and none about the others. Two failures follow from it, and
-both are here:
+moment it happened and none about the others. Three failures follow from it,
+and all three are here:
 
   - a text file whose LINE ENDINGS change moves an axis while every message
     stays byte-identical, so a resume is refused over a difference no role can
     see;
   - a crop REPLACED while a run is starting reaches the model as one image and
     is recorded, hashed and resumed against as another — and the resume gate
-    then admits the crop the model never saw and refuses the one it did.
+    then admits the crop the model never saw and refuses the one it did;
+  - a `manifest.json` or a `tables/*.html` REWRITTEN in that same window puts
+    an axis on a caption or a table no role read, with the same inversion at
+    the gate.
+
+And the count behind all of it: one read per file, over the command an
+operator actually runs.
 
 Offline throughout: sessions are real, no provider is reached.
 """
@@ -352,3 +360,157 @@ class TestTheGateComparesTheFiveAxes:
         # says something else still resumes, because the five it is derived
         # from all match.
         resume_with({**recorded, "bundle_fp": "bundle_fp:" + "0" * 64})
+
+
+class TestTheDeclarationAndTheTablesRewrittenAfterLoad:
+    """`manifest.json` and a `tables/*.html` overwritten after `load_bundle`.
+
+    A caption tells a role which exhibit it is looking at and a transcription
+    is what it reads a cell out of, so both are material the run put in front
+    of its models — and both belong to a paper axis. Read again when the axis
+    is computed, the axis describes a file no role was shown, and the resume
+    gate then admits the paper the run was not run on.
+
+    The article's and a supplement's, because `tables_fp` and `supplements_fp`
+    are separate components and a fix to one is not a fix to the other.
+    """
+
+    ARTICLE_TABLE = "tables/table_01.html"
+    SUPPLEMENT_TABLE = ("supplements/supplement_a/tables/"
+                        "supplement_a_table_01.html")
+
+    @pytest.fixture
+    def rewritten(self, tmp_path, bundle_supplemented_dir):
+        """A loaded bundle whose declaration and tables are then overwritten.
+
+        Returns `(bundle, originals, paper_dir, pristine_dir)`, `originals`
+        being the strings the load actually read.
+        """
+        paper = _copy(bundle_supplemented_dir, tmp_path / "paper")
+        pristine = _copy(bundle_supplemented_dir, tmp_path / "pristine")
+
+        manifest_path = paper / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        originals = {
+            "caption": manifest["exhibits"][0]["caption"],
+            self.ARTICLE_TABLE: (paper / self.ARTICLE_TABLE).read_text(
+                encoding="utf-8").strip(),
+            self.SUPPLEMENT_TABLE: (paper / self.SUPPLEMENT_TABLE).read_text(
+                encoding="utf-8").strip(),
+        }
+
+        bundle = load_bundle(paper)
+
+        manifest["exhibits"][0]["caption"] = "Table 1. A different exhibit"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        for where in (self.ARTICLE_TABLE, self.SUPPLEMENT_TABLE):
+            (paper / where).write_text(
+                "<table><tr><td>a different reading</td></tr></table>",
+                encoding="utf-8")
+        return bundle, originals, paper, pristine
+
+    def _text_blocks(self, blocks):
+        return [b["text"] for b in blocks if b.get("type") == "text"]
+
+    def test_the_extractor_message_carries_the_originals(
+            self, config_dir, rewritten, tmp_path):
+        bundle, originals, _, _ = rewritten
+        orch = _orch(config_dir, bundle, tmp_path / "runs")
+        message = "\n\n".join(
+            self._text_blocks(orch._extractor_message()[0]))
+        for original in originals.values():
+            assert original in message
+        assert "a different reading" not in message
+        assert "A different exhibit" not in message
+
+    def test_the_checkers_transcription_block_carries_the_original(
+            self, config_dir, rewritten, tmp_path):
+        bundle, originals, _, _ = rewritten
+        orch = _orch(config_dir, bundle, tmp_path / "runs", checker=True)
+        orch.prepare_new_session()
+        record = ExtractionRecord()
+        record.apply_update_study(study={
+            "sample_size": {
+                "value": 402,
+                "evidence": "<img>supplement_a_table_01</img>"}})
+        orch.extraction_record = record
+
+        calls, _ = orch._build_checker_calls(["study.sample_size"])
+        block = next(
+            text for text in
+            self._text_blocks(calls[0]["user_message_blocks"])
+            if text.startswith("[supplement_a_table_01]"))
+        assert originals[self.SUPPLEMENT_TABLE] in block
+        assert "a different reading" not in block
+
+    def test_every_axis_is_the_one_the_run_was_given(
+            self, config_dir, rewritten, tmp_path):
+        bundle, _, paper, _ = rewritten
+        orch = _orch(config_dir, bundle, tmp_path / "runs")
+        orch.prepare_new_session()
+        meta = orch.session.meta
+
+        assert meta == {**meta, **bundle_fingerprint(bundle)}
+        # And the directory as it now stands hashes to something else on
+        # exactly the three axes the rewrite touched, which is what makes the
+        # assertion above about the load rather than about nothing.
+        on_disk = bundle_fingerprint(load_bundle(paper))
+        for axis in ("manifest_fp", "tables_fp", "supplements_fp"):
+            assert meta[axis] != on_disk[axis], axis
+        assert meta["text_fp"] == on_disk["text_fp"]
+        assert meta["figures_fp"] == on_disk["figures_fp"]
+
+    def test_the_original_paper_resumes_and_the_rewrite_does_not(
+            self, config_dir, rewritten, tmp_path):
+        bundle, _, paper, pristine = rewritten
+        out = tmp_path / "runs"
+        orch = _orch(config_dir, bundle, out)
+        orch.prepare_new_session()
+        session_dir = orch.session.session_dir
+
+        _orch(config_dir, load_bundle(pristine), out).resume_session(
+            session_dir)
+
+        with pytest.raises(ResumeRefused) as caught:
+            _orch(config_dir, load_bundle(paper), out).resume_session(
+                session_dir)
+        message = str(caught.value)
+        for axis in ("manifest_fp", "tables_fp", "supplements_fp"):
+            assert axis in message, axis
+
+
+def test_each_transcription_is_read_once_across_a_whole_dry_run(
+        config_dir, bundle_supplemented_dir, tmp_path, capsys, monkeypatch):
+    """One read per file, counted over the command an operator runs.
+
+    The message, the loader's refusal and `tables_fp` each asked the directory
+    their own question, so one `extract --dry-run` opened every
+    `tables/*.html` three times and three answers stood where one paper's
+    content should. Counted at the reader, so a fourth caller anywhere shows
+    up here.
+    """
+    from meltiro import bundle as bundle_module
+    from meltiro import cli
+
+    reads = []
+    real = bundle_module.read_transcription
+
+    def counting(path):
+        reads.append(str(path))
+        return real(path)
+
+    monkeypatch.setattr(bundle_module, "read_transcription", counting)
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["extract",
+                  "--config", str(config_dir),
+                  "--paper", str(bundle_supplemented_dir),
+                  "--out", str(tmp_path / "runs"),
+                  "--dry-run"])
+    assert (exit_info.value.code or 0) == 0
+    capsys.readouterr()
+
+    assert sorted(reads) == sorted(set(reads)), reads
+    # The bundle really does carry transcriptions, in two documents, or a
+    # count of one each is a count of nothing.
+    assert len(reads) == 2
