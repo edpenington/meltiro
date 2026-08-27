@@ -351,7 +351,7 @@ class Orchestrator:
 
         # Paper inputs derived once from the bundle. `figures` is the
         # (label, png_bytes) list the prompt builders consume; image_labels
-        # is the lower-cased stem set used for image-citation matching.
+        # is the normalised label set image-citation matching runs on.
         self.paper_text = bundle.text
         # The ARTICLE's crops, in label order, as the bundle read them. A
         # supplement's are attached in its own section rather than here (see
@@ -2697,9 +2697,9 @@ class Orchestrator:
         `build_initial_user_blocks` iterates: the same labels, in the same
         order, spelt the same way, the article's followed by each
         supplement's. The normalised label set beside it is the dispatcher's,
-        lower-cased and unordered, so a view derived from that would name the
-        labels a message carries in a case and an order the message never
-        used. A bundle supplying no crops has an empty sequence, and its
+        keyed by `normalise_label` and unordered, so a view derived from that
+        would name the labels a message carries in a case and an order the
+        message never used. A bundle supplying no crops has an empty sequence, and its
         message states that none accompany the study.
         """
         ext_figures = self.figures

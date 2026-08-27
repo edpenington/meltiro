@@ -651,8 +651,10 @@ def build_checker_user_message(
             (study, record) are never shown to the checker.
         identity_context: study-identity summary string (study) or the study
             context plus the record context label (record).
-        image_labels: set of figure stems (lower-case) used to detect
-            image-sourced evidence.
+        image_labels: the labels an `<img>` citation may name, under the key
+            `bundle.normalise_label` defines (`PaperBundle.citable_labels`).
+            Used to tell image-sourced evidence from a label the bundle has no
+            crop for.
         partials_dir: REQUIRED; the config bundle's `prompts/partials/`
             (`ConfigBundle.partials_dir`). The scaffold comes from the engine
             prompt `checker_user`, and this is where a bundle's override of
