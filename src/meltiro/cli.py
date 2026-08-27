@@ -28,11 +28,14 @@ paying for the run again. It reads the session only, makes no API call, and
 touches no fingerprint.
 
 `validate-bundle` reports every problem with each paper bundle and exits
-non-zero if any bundle is invalid. The paper bundle format belongs to
-*alteksto* (github.com/edpenington/alteksto), which specifies it, produces
-bundles to it and supplies the verdict printed here; this subcommand is where
-an operator holding a bundle asks the question without leaving the tool that
-will consume the bundle.
+non-zero if any bundle is invalid. Two sources answer, and every problem is
+labelled with which one found it: `[format]` for the paper bundle format's own
+rules, which belong to *alteksto* (github.com/edpenington/alteksto) — it
+specifies the format and is where a bundle is built — and `[meltiro]` for the
+refusals this pipeline adds, which are a problem for running the bundle HERE
+rather than a problem with the bundle. This subcommand is where an operator
+holding a bundle asks both questions without leaving the tool that will
+consume it.
 
 `render-template` renders the config bundle's extraction template as a
 human-readable Markdown document, in the operational or publication view, to
@@ -242,10 +245,17 @@ def _parse_args(argv=None):
         "validate-bundle",
         help="Validate one or more paper bundles.",
         description="Report every problem with each paper bundle; exit 1 if "
-                    "any bundle is invalid. The verdict is the paper bundle "
-                    "format's own, from alteksto "
-                    "(github.com/edpenington/alteksto), which specifies the "
-                    "format and is where a bundle is built.",
+                    "any bundle is invalid. Each problem is labelled with "
+                    "which side found it: [format] for the paper bundle "
+                    "format's own rules, which are alteksto's "
+                    "(github.com/edpenington/alteksto), and [meltiro] for the "
+                    "refusals this pipeline adds — exhibit labels that "
+                    "collapse under the normalisation a citation is resolved "
+                    "by, a supplement title that is not one line, and text "
+                    "that spells a delimiter this engine writes around a "
+                    "paper. A directory the format rejects cannot be read far "
+                    "enough to ask the second question of it, and the report "
+                    "says so where that happens.",
     )
     vb.add_argument("bundle", nargs="+", metavar="BUNDLE_DIR",
                     help="Paper bundle directory to validate.")
@@ -1368,9 +1378,10 @@ def _cmd_validate_bundle(args):
 
     The format's verdict comes first and in full, because a directory that is
     not a bundle cannot be read far enough to ask anything else of it. Where
-    it is one, the two checks meltiro adds run too — a pair of labels that
-    collapse under the normalisation a citation is resolved by, and text that
-    spells a delimiter this engine writes — because an operator holding a
+    it is one, the checks meltiro adds run too — a pair of labels that
+    collapse under the normalisation a citation is resolved by, a supplement
+    title that is not one line, and text that spells a delimiter this engine
+    writes (see `bundle.consumer_problems`) — because an operator holding a
     bundle wants both answers here rather than one here and one at the start
     of a run.
 

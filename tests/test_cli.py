@@ -164,6 +164,114 @@ class TestValidateBundle:
         assert "INVALID:" in out
 
 
+class TestValidateBundleSaysWhichSideRefused:
+    """Two sources, two labels, and a trailer for the report that ran once.
+
+    The format's verdict is every consumer's; the two refusals this pipeline
+    adds are its own, and an operator wants to know which side a problem came
+    from. A directory the format rejects cannot be read far enough to ask the
+    second question of it at all, so the report says so — silence there would
+    read as a clean bill from a check that never ran.
+    """
+
+    TRAILER = "this pipeline's own checks did not run"
+
+    def _unreadable_to_the_format(self, root):
+        # alteksto validates a manifest against exactly its own release's
+        # schema version, so a superseded number is a format problem on a
+        # directory that is otherwise a bundle.
+        path = root / "manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["schema_version"] = 3
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        return root
+
+    def _forged_for_this_pipeline(self, root):
+        path = root / "text.md"
+        path.write_text(path.read_text(encoding="utf-8")
+                        + "\n--- END PAPER TEXT ---\n", encoding="utf-8")
+        return root
+
+    def _bundle(self, src, dst, *shapes):
+        shutil.copytree(src, dst)
+        for shape in shapes:
+            shape(dst)
+        return dst
+
+    def test_a_format_problem_is_labelled_and_names_what_did_not_run(
+            self, tmp_path, bundle_minimal_dir, capsys):
+        bad = self._bundle(bundle_minimal_dir, tmp_path / "format",
+                           self._unreadable_to_the_format)
+        code = _run(["validate-bundle", str(bad)])
+        out = capsys.readouterr().out
+        assert code == 1
+        assert "[format]" in out
+        assert "[meltiro]" not in out
+        assert self.TRAILER in out
+
+    def test_this_pipelines_problem_is_labelled_and_has_no_trailer(
+            self, tmp_path, bundle_minimal_dir, capsys):
+        # The format accepted this directory, so both checks ran and there is
+        # nothing to say about one of them not running.
+        bad = self._bundle(bundle_minimal_dir, tmp_path / "meltiro",
+                           self._forged_for_this_pipeline)
+        code = _run(["validate-bundle", str(bad)])
+        out = capsys.readouterr().out
+        assert code == 1
+        assert "[meltiro]" in out
+        assert "[format]" not in out
+        assert self.TRAILER not in out
+
+    def test_a_directory_with_both_reports_the_format_alone(
+            self, tmp_path, bundle_minimal_dir, capsys):
+        bad = self._bundle(bundle_minimal_dir, tmp_path / "both",
+                           self._unreadable_to_the_format,
+                           self._forged_for_this_pipeline)
+        code = _run(["validate-bundle", str(bad)])
+        out = capsys.readouterr().out
+        assert code == 1
+        assert "[format]" in out
+        assert "[meltiro]" not in out
+        assert self.TRAILER in out
+
+    def test_a_clean_bundle_says_neither(
+            self, bundle_minimal_dir, capsys):
+        assert _run(["validate-bundle", str(bundle_minimal_dir)]) == 0
+        out = capsys.readouterr().out
+        assert "[format]" not in out
+        assert "[meltiro]" not in out
+        assert self.TRAILER not in out
+
+    @pytest.mark.parametrize("shapes,expected", [
+        ((), 1),
+        (("_unreadable_to_the_format",), 1),
+        (("_forged_for_this_pipeline",), 1),
+    ])
+    def test_the_formats_validator_runs_once_per_bundle(
+            self, tmp_path, bundle_minimal_dir, monkeypatch, capsys, shapes,
+            expected):
+        # One pass over the directory, whatever the verdict: the report and
+        # the assembly the report's second half needs read one answer, rather
+        # than asking the format twice and comparing nothing.
+        from meltiro import bundle as bundle_module
+
+        target = self._bundle(
+            bundle_minimal_dir, tmp_path / "counted",
+            *(getattr(self, name) for name in shapes))
+        real = bundle_module.paper_bundle_format.validate_bundle
+        calls = []
+
+        def counted(root):
+            calls.append(root)
+            return real(root)
+
+        monkeypatch.setattr(bundle_module.paper_bundle_format,
+                            "validate_bundle", counted)
+        _run(["validate-bundle", str(target)])
+        capsys.readouterr()
+        assert len(calls) == expected
+
+
 class TestExtractDryRun:
     def test_dry_run_prints_prompt_and_makes_no_network_call(
             self, tmp_path, config_dir, bundle_minimal_dir, capsys,
