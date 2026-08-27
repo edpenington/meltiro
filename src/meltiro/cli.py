@@ -262,7 +262,8 @@ def _parse_args(argv=None):
                     help="Optional paper bundle; when given, evidence quotes "
                          "carried by a value are checked verbatim against the "
                          "paper text and <img> labels are resolved against "
-                         "its figures. Without it those two verdicts are "
+                         "the bundle's exhibits, the article's and every "
+                         "supplement's. Without it those two verdicts are "
                          "unreachable and are not reported.")
     va.add_argument("--producer", choices=("llm", "human"), default="llm",
                     help="Who produced the values, which decides whether the "
@@ -1432,7 +1433,12 @@ def _cmd_validate(args):
             print(str(e), file=sys.stderr)
             return 1
         paper_text = bundle.text
-        image_labels = set(bundle.figures)
+        # The labels a RUN admits: every crop in the bundle, article and
+        # supplements, under the key a citation is resolved by
+        # (`PaperBundle.citable_labels`, which the orchestrator builds its
+        # dispatcher's set from). A narrower set here reports an extraction a
+        # run wrote, and accepted, as invalid.
+        image_labels = bundle.citable_labels()
 
     template = load_template(config.template_path)
     failures, warnings = validate_extraction_output(
@@ -1463,7 +1469,8 @@ def _cmd_validate(args):
     if paper_text is not None:
         checked.append(
             "evidence quotes, verbatim against the paper text, and <img> "
-            "labels against the bundle's figures")
+            "labels against the bundle's exhibits, the article's and every "
+            "supplement's")
     else:
         not_checked.append(
             "whether the evidence quoted is really in the paper: pass "

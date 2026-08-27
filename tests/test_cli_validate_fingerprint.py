@@ -106,6 +106,44 @@ class TestValidateCommand:
         assert code == 1
         assert "quote_not_in_text" in printed
 
+
+    def test_a_supplements_exhibit_is_a_citable_label(
+            self, tmp_path, config_dir, bundle_supplemented_dir, capsys):
+        """The command re-validates what a run wrote, on the run's terms.
+
+        A run resolves an `<img>` citation against every crop in the bundle,
+        the article's and every supplement's, because the format makes a label
+        unique across the whole of it. Held to the article's labels alone,
+        this command reports an extraction a run wrote, accepted, and marked
+        complete as invalid — naming an exhibit the bundle really carries as
+        one it does not.
+        """
+        out = _write_output(tmp_path, {
+            "study": {"widget_class": {
+                "value": "bracket",
+                "evidence": "<img>supplement_a_table_01</img>"}},
+        })
+        code = _run(["validate", "--config", str(config_dir), out,
+                     "--paper", str(bundle_supplemented_dir)])
+        printed = capsys.readouterr().out
+        assert code == 0, printed
+        assert "unknown_image_label" not in printed
+
+    def test_a_label_the_bundle_does_not_carry_still_fails(
+            self, tmp_path, config_dir, bundle_supplemented_dir, capsys):
+        # The pair to the test above: the set widened to the whole bundle, not
+        # abandoned.
+        out = _write_output(tmp_path, {
+            "study": {"widget_class": {
+                "value": "bracket",
+                "evidence": "<img>supplement_z_table_99</img>"}},
+        })
+        code = _run(["validate", "--config", str(config_dir), out,
+                     "--paper", str(bundle_supplemented_dir)])
+        printed = capsys.readouterr().out
+        assert code == 1
+        assert "unknown_image_label" in printed
+
     def test_bad_json_exit_1(self, tmp_path, config_dir, capsys):
         path = tmp_path / "broken.json"
         path.write_text("{ not json", encoding="utf-8")
