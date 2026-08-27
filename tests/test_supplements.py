@@ -1539,3 +1539,65 @@ class TestTheBriefingOffersNoRouteTheValidatorRefuses:
         for sentence in sentences:
             assert "evidence is required" in sentence \
                 or "requiring evidence" in sentence, sentence
+
+
+class TestTheHeadersDescribeTheMessageTheyOpen:
+    """Each header states what THIS message carries, not what a message can.
+
+    Both headers announced supplementary material for every study, or for
+    none: the extractor's promised each supplement "its own prose and
+    exhibits" whatever it carried, two blocks above the notice saying it
+    carries neither, and the reviewer's said "examine the figures" while
+    attaching a supplement's crops in sections it never mentioned.
+
+    A role reads what accompanies this study rather than inferring it from a
+    gap, which is the standard both headers close on and the reason the
+    absence notices exist at all.
+    """
+
+    CLAUSE = (" Supplementary material follows the paper, each supplement in "
+              "a section of its own.")
+    ABSENCE = (" Where something is not attached, the message says so in its "
+               "place.")
+
+    SUPPLEMENT = [{"name": "supplement_a", "title": "Supplement A. Tables",
+                   "text": "Prose.", "figures": []}]
+
+    def _headers(self, supplements):
+        from meltiro.prompt_builder import (
+            build_initial_user_blocks, build_review_user_blocks)
+
+        extractor = build_initial_user_blocks(
+            "study-1", "Methods.", [], supplements=supplements)[0]["text"]
+        reviewer = build_review_user_blocks(
+            "study-1", "Methods.", [], {"study": {}},
+            supplements=supplements)[0]["text"]
+        return extractor, reviewer
+
+    def test_the_clause_is_there_when_the_message_carries_a_supplement(self):
+        for header in self._headers(self.SUPPLEMENT):
+            assert self.CLAUSE in header
+
+    def test_the_clause_is_absent_when_it_carries_none(self):
+        # Both directions, or a clause printed unconditionally passes.
+        for header in self._headers([]):
+            assert self.CLAUSE not in header
+            assert "Supplementary material" not in header
+
+    def test_neither_header_says_what_a_supplement_holds(self):
+        # A supplement may print no prose, supply no exhibits, or neither, and
+        # its own section says which. A header cannot.
+        for header in self._headers(self.SUPPLEMENT):
+            assert "its own prose and exhibits" not in header
+
+    def test_both_headers_say_that_an_absence_is_stated(self):
+        # The promise the four notices keep. The reviewer's header made no
+        # such promise while its message printed the same notices.
+        for supplements in ([], self.SUPPLEMENT):
+            for header in self._headers(supplements):
+                assert self.ABSENCE in header
+
+    def test_the_reviewer_is_pointed_at_every_exhibit_not_at_figures(self):
+        _, reviewer = self._headers(self.SUPPLEMENT)
+        assert "Read the paper and every exhibit attached to it" in reviewer
+        assert "examine the figures" not in reviewer

@@ -82,6 +82,22 @@ def bundle_root_for_prompt(system_prompt_path):
 # Engine-authored framing (extractor + reviewer roles)
 # ---------------------------------------------------------------------------
 
+# What a header says about supplementary material, where the message carries
+# any. It says a section EXISTS per supplement and nothing about what that
+# section holds: a supplement may print no prose, supply no exhibits, or
+# neither, and the section itself states which (see the three notices below).
+# A header promising every supplement "its own prose and exhibits" describes a
+# message that is not there, two blocks above the notice saying so.
+SUPPLEMENTS_CLAUSE = (
+    " Supplementary material follows the paper, each supplement in a section "
+    "of its own.")
+
+# The standard both headers close on: presence is a fact about the MESSAGE, so
+# the message states it rather than leaving a role to read a gap.
+ABSENCE_IS_STATED = (
+    " Where something is not attached, the message says so in its place.")
+
+
 def _extractor_header(study_id, supplements=None):
     """The extractor's opening framing line.
 
@@ -91,11 +107,8 @@ def _extractor_header(study_id, supplements=None):
     return (
         f"Extract study {study_id}. The full text follows, and every cropped "
         "table and figure this study supplies is attached below."
-        + (" Supplementary material follows the paper, each supplement in a "
-           "section of its own carrying its own prose and exhibits."
-           if supplements else "")
-        + " Where something is not attached, the message says so in its "
-          "place."
+        + (SUPPLEMENTS_CLAUSE if supplements else "")
+        + ABSENCE_IS_STATED
     )
 
 
@@ -690,12 +703,10 @@ def build_review_user_blocks(study_id, paper_text, figures,
     blocks = []
     header = (
         f"You are reviewing the assembled extraction output for "
-        f"study {study_id}. Read the paper, examine the "
-        f"figures, and decide whether the extraction output is correct and "
-        f"complete."
-        + (" Supplementary material follows the paper, each supplement in a "
-           "section of its own carrying its own prose and exhibits."
-           if supplements else "")
+        f"study {study_id}. Read the paper and every exhibit attached to it, "
+        f"and decide whether the extraction output is correct and complete."
+        + (SUPPLEMENTS_CLAUSE if supplements else "")
+        + ABSENCE_IS_STATED
         + f" You have as many turns as you need: the view tools let "
         f"you inspect the extraction output and return their results to you, "
         f"and the editing tools let you revise it. Call `mark_complete` when "
