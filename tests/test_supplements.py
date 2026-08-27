@@ -596,10 +596,20 @@ class TestEveryRoleShownASectionIsBriefedOnIt:
             "text, so it will quote from it and be refused")
         assert "<q>" in briefings[role]
 
-    def test_the_checker_is_told_nothing_about_supplements(self, briefings):
-        assert "supplement" not in briefings["checker"].lower(), (
-            "the checker is shown no supplement section, so naming one to it "
-            "describes a part of the message it cannot see")
+    def test_the_checker_is_told_an_exhibit_may_be_a_supplements(
+            self, briefings):
+        # The checker is handed a supplement's crop for a citation of one,
+        # and the label block above it does not say which document printed
+        # it. So the briefing says an exhibit may be either document's, and
+        # describes no supplement SECTION: that is a part of the message the
+        # checker never sees.
+        text = briefings["checker"].lower()
+        assert "supplementary material" in text, (
+            "the checker can be handed a supplement's crop, so its briefing "
+            "has to say an exhibit may be one")
+        assert "section" not in text and "--- supplement" not in text, (
+            "the checker is shown no supplement section, so describing one "
+            "to it describes a part of the message it cannot see")
 
 
 class TestThePreviewIsTheMessageBlockForBlock:
