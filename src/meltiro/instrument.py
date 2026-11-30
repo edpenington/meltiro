@@ -211,9 +211,10 @@ class Instrument:
 
         `supports_images` is the extractor model's declared image capability.
         It belongs to the call, not the instrument, and rides in the structure
-        block because a text-only extractor is asked a materially different
-        question: no figures, an empty label set, and a dispatcher that refuses
-        an `<img>` citation of an image nothing ever sent.
+        block: a run whose extractor cannot accept an image is refused before
+        a session exists (`Orchestrator._startup_capability_guard`), and the
+        toggle is what keeps that refused configuration's preimage distinct
+        from the one a run records.
         """
         return _cfg_fp(
             call_identity,

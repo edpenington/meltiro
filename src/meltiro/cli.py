@@ -28,11 +28,14 @@ paying for the run again. It reads the session only, makes no API call, and
 touches no fingerprint.
 
 `validate-bundle` reports every problem with each paper bundle and exits
-non-zero if any bundle is invalid. The paper bundle format belongs to
-*alteksto* (github.com/edpenington/alteksto), which specifies it, produces
-bundles to it and supplies the verdict printed here; this subcommand is where
-an operator holding a bundle asks the question without leaving the tool that
-will consume the bundle.
+non-zero if any bundle is invalid. Two sources answer, and every problem is
+labelled with which one found it: `[format]` for the paper bundle format's own
+rules, which belong to *alteksto* (github.com/edpenington/alteksto) — it
+specifies the format and is where a bundle is built — and `[meltiro]` for the
+refusals this pipeline adds, which are a problem for running the bundle HERE
+rather than a problem with the bundle. This subcommand is where an operator
+holding a bundle asks both questions without leaving the tool that will
+consume it.
 
 `render-template` renders the config bundle's extraction template as a
 human-readable Markdown document, in the operational or publication view, to
@@ -59,8 +62,7 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
-from alteksto.bundle import validate_bundle
-from meltiro.bundle import load_bundle
+from meltiro.bundle import bundle_problems, load_bundle
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.diagnostics import DEFAULT_DIAGNOSTICS, DIAGNOSTICS_LEVELS
@@ -103,13 +105,21 @@ def _version_text():
     disk records says so rather than borrowing a nearby repository's (see
     `run_log.git_state`).
 
+    Both sisters are named under it, because a run record names both: the
+    provider layer is folded into `engine_fp`, and the version that read the
+    paper is recorded beside it as `alteksto_version` (see
+    `run_log.alteksto_version`), which is a number an operator reading a
+    record has to be able to compare without opening Python.
+
     The first line is the conventional `<prog> <version>` and is what a
     script should read; everything after it is detail for a human.
     """
-    from meltiro.run_log import current_engine_fp, engine_identity, git_state
+    from meltiro.run_log import (
+        alteksto_version, current_engine_fp, engine_identity, git_state)
 
     identity = engine_identity()
     version, direktoro = identity[0], identity[2]
+    alteksto = alteksto_version()
     commit, dirty = git_state()
     if commit is None:
         origin = "origin not recorded"
@@ -125,7 +135,8 @@ def _version_text():
         # way the record was.
         f"{current_engine_fp(identity)}\n"
         f"  {origin}\n"
-        f"  direktoro {direktoro if direktoro else '(not installed)'}"
+        f"  direktoro {direktoro if direktoro else '(not installed)'}\n"
+        f"  alteksto {alteksto if alteksto else '(not installed)'}"
     )
 
 
@@ -234,10 +245,17 @@ def _parse_args(argv=None):
         "validate-bundle",
         help="Validate one or more paper bundles.",
         description="Report every problem with each paper bundle; exit 1 if "
-                    "any bundle is invalid. The verdict is the paper bundle "
-                    "format's own, from alteksto "
-                    "(github.com/edpenington/alteksto), which specifies the "
-                    "format and is where a bundle is built.",
+                    "any bundle is invalid. Each problem is labelled with "
+                    "which side found it: [format] for the paper bundle "
+                    "format's own rules, which are alteksto's "
+                    "(github.com/edpenington/alteksto), and [meltiro] for the "
+                    "refusals this pipeline adds — exhibit labels that "
+                    "collapse under the normalisation a citation is resolved "
+                    "by, a supplement title that is not one line, and text "
+                    "that spells a delimiter this engine writes around a "
+                    "paper. A directory the format rejects cannot be read far "
+                    "enough to ask the second question of it, and the report "
+                    "says so where that happens.",
     )
     vb.add_argument("bundle", nargs="+", metavar="BUNDLE_DIR",
                     help="Paper bundle directory to validate.")
@@ -262,7 +280,8 @@ def _parse_args(argv=None):
                     help="Optional paper bundle; when given, evidence quotes "
                          "carried by a value are checked verbatim against the "
                          "paper text and <img> labels are resolved against "
-                         "its figures. Without it those two verdicts are "
+                         "the bundle's exhibits, the article's and every "
+                         "supplement's. Without it those two verdicts are "
                          "unreachable and are not reported.")
     va.add_argument("--producer", choices=("llm", "human"), default="llm",
                     help="Who produced the values, which decides whether the "
@@ -1354,14 +1373,36 @@ def _cmd_transcript(args):
 # ---------------------------------------------------------------------------
 
 def _cmd_validate_bundle(args):
+    """Report every problem with each bundle: the format's, then this
+    consumer's.
+
+    The format's verdict comes first and in full, because a directory that is
+    not a bundle cannot be read far enough to ask anything else of it. Where
+    it is one, the checks meltiro adds run too — a pair of labels that
+    collapse under the normalisation a citation is resolved by, a supplement
+    title that is not one line, and text that spells a delimiter this engine
+    writes (see `bundle.consumer_problems`) — because an operator holding a
+    bundle wants both answers here rather than one here and one at the start
+    of a run.
+
+    Each is labelled with where it comes from. A problem the format reports is
+    a problem for every consumer; a problem reported here is this pipeline
+    refusing to run a directory another tool may accept.
+    """
     any_invalid = False
     for path in args.bundle:
-        problems = validate_bundle(path)
+        problems = bundle_problems(path)
         if problems:
             any_invalid = True
             print(f"INVALID: {path}")
-            for problem in problems:
-                print(f"  - {problem}")
+            for source, problem in problems:
+                print(f"  - [{source}] {problem}")
+            if all(source == "format" for source, _ in problems):
+                # Said rather than implied: a directory the format rejects
+                # cannot be read far enough to ask this pipeline's own three
+                # questions of it, so silence here is not a clean bill.
+                print("  (this pipeline's own checks did not run: fix the "
+                      "format problems above and validate again)")
         else:
             print(f"OK: {path}")
     return 1 if any_invalid else 0
@@ -1411,7 +1452,12 @@ def _cmd_validate(args):
             print(str(e), file=sys.stderr)
             return 1
         paper_text = bundle.text
-        image_labels = set(bundle.figures)
+        # The labels a RUN admits: every crop in the bundle, article and
+        # supplements, under the key a citation is resolved by
+        # (`PaperBundle.citable_labels`, which the orchestrator builds its
+        # dispatcher's set from). A narrower set here reports an extraction a
+        # run wrote, and accepted, as invalid.
+        image_labels = bundle.citable_labels()
 
     template = load_template(config.template_path)
     failures, warnings = validate_extraction_output(
@@ -1442,7 +1488,8 @@ def _cmd_validate(args):
     if paper_text is not None:
         checked.append(
             "evidence quotes, verbatim against the paper text, and <img> "
-            "labels against the bundle's figures")
+            "labels against the bundle's exhibits, the article's and every "
+            "supplement's")
     else:
         not_checked.append(
             "whether the evidence quoted is really in the paper: pass "

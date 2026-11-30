@@ -51,6 +51,7 @@ assistant side from each turn's `assistant_message` event, the tool_result
 side from the same serialisation the live loop sent).
 """
 
+import hashlib
 import json
 import os
 import tempfile
@@ -71,18 +72,38 @@ from meltiro.run_log import (
 from meltiro.statuses import TERMINAL_STATUSES
 
 
-# The paper's own axes, as `capture_bundle_fingerprint` records them and
+# The paper's own axes, as `Session.create` records them and
 # `Session.resume` re-reads them. The composite `bundle_fp` is deliberately not
-# among them: it is a digest OF these three, so comparing it would refuse a
+# among them: it is a digest OF these five, so comparing it would refuse a
 # changed paper without being able to say which part of it changed, and
 # comparing both would report the same drift twice.
-BUNDLE_AXES = ("text_fp", "figures_fp", "manifest_fp")
+#
+# `tables_fp` and `supplements_fp` are axes for the reason the others are:
+# both are shown to the model, so re-transcribing a cell or editing a
+# supplement's prose between a pause and a resume changes what the run was
+# reading as surely as re-cropping an exhibit does. A supplement is a document
+# the run quotes from in its `notes` and cites exhibits out of, so it is on
+# this list for the same reason `text_fp` is.
+BUNDLE_AXES = ("text_fp", "figures_fp", "manifest_fp", "tables_fp",
+               "supplements_fp")
 
 
 def _engine_label(meltiro_v, direktoro_v):
     """One phrase naming both halves of an engine identity."""
     return (f"meltiro {meltiro_v or '(unrecorded)'} + direktoro "
             f"{direktoro_v or '(absent)'}")
+
+
+def _and_list(names):
+    """Several names in one English sentence: `a`, `a and b`, `a, b and c`.
+
+    A refusal is read by an operator, so the axes it names are joined the way
+    a sentence joins them. One definition, used wherever a message lists them.
+    """
+    names = list(names)
+    if len(names) < 2:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _drift_axis(meta):
@@ -279,9 +300,10 @@ class Session:
     def log_api_call(self, call_type, request_kwargs, response, **extra):
         """Capture one API call verbatim. Image bytes in request messages
         are redacted to {image_ref, sha256, byte_length} stubs; the
-        canonical bytes live in the paper bundle's figures. Their hashes
-        are captured separately on the session at start time (see
-        capture_image_hashes), so the transcript can flag drift.
+        canonical bytes live in the paper bundle's figures, and the session
+        records a digest of each crop the run attached (see
+        capture_image_hashes). Both digests are taken of the bytes the bundle
+        read once, so a stub here names the crop that record names.
 
         The wire log is the one artefact only `--diagnostics full` keeps. At
         the lower levels this returns without writing, so `api_calls.jsonl`
@@ -314,33 +336,23 @@ class Session:
             return
         self._api_writer.write(entry)
 
-    def capture_image_hashes(self, figure_paths):
-        """At session start, sha256 every cropped figure used by this
-        study so subsequent re-cropping is detectable. `figure_paths`
-        is an iterable of pathlib.Path. Stored in meta as
-        `image_hashes: {label: {sha256, byte_length}}`.
+    def capture_image_hashes(self, attached):
+        """At session start, sha256 every crop the run ATTACHED. `attached` is
+        `{label: png_bytes}` — the bytes already in the message. Stored in
+        meta as `image_hashes: {label: {sha256, byte_length}}`.
 
-        The recipe is `fingerprint.figure_hashes`, the same one `figures_fp`
-        is built from, so this per-image record and the bundle fingerprint
-        beside it are the same numbers.
+        This is the record of WHICH IMAGES THE ROLES WERE SENT. The bytes come
+        from the bundle's one read of each crop, and so do the messages and
+        `figures_fp`, so a reader of a finished run has one statement about
+        each crop rather than several taken at different moments. It is what
+        lets a report name the exact image a cited exhibit was, after the
+        directory it came out of has moved on.
+
+        Through `fingerprint.figure_hashes`, the recipe `bundle_fingerprint`
+        digests the same bytes with, so the per-crop digests a run reports and
+        the digests its axes carry are the same numbers.
         """
-        self.meta["image_hashes"] = figure_hashes(figure_paths)
-        self.write_meta()
-
-    def capture_bundle_fingerprint(self, bundle):
-        """At session start, record the PAPER's own fingerprint in meta.
-
-        Four values (`text_fp`, `figures_fp`, `manifest_fp`, `bundle_fp`; see
-        `fingerprint.bundle_fingerprint`) naming the input this run was given.
-        They are folded into no other fingerprint: the config axes describe the
-        question and this describes what the question was asked of, so a reader
-        holding a run record has both halves and can compare either on its own.
-
-        Written here, at session start, from the bundle as loaded, next to the
-        per-image hashes and on the same terms: it is a fact about the input
-        the run began with, and a session records it once.
-        """
-        self.meta.update(bundle_fingerprint(bundle))
+        self.meta["image_hashes"] = figure_hashes(attached)
         self.write_meta()
 
     # ----------------------------------------------------------------------
@@ -357,7 +369,7 @@ class Session:
                user_prompt=None, image_labels=None,
                review_system_prompt=None, checker_system_prompt=None,
                checker_user_scaffold=None,
-               caps=None, structure=None, images_omitted=None,
+               caps=None, structure=None, paper_axes=None,
                checker_context_chars=None, decoding_specified=None,
                diagnostics=DEFAULT_DIAGNOSTICS):
         """Start a fresh session and write the initial run.json + empty
@@ -369,9 +381,11 @@ class Session:
 
         - `tool_definitions.json`: the tool schema as sent
         - `system_prompt.txt`: the rendered EXTRACTOR system message text
-        - `user_prompt.txt`: the rendered user-message text portion
-          (paper text, then each attached exhibit under its label and
-          caption, or the statement that none accompany the study)
+        - `user_prompt.txt`: the rendered user-message text portion — the
+          paper text; each attached exhibit under its label, its caption,
+          its printed footnote and its content as text where the bundle
+          carries them, or the statement that none accompany the study; and
+          each supplement in its own section
         - `review_system_prompt.txt`: the rendered reviewer system message,
           absent when the reviewer stage is off
         - `checker_system_prompt.txt`: the rendered checker system message,
@@ -380,9 +394,13 @@ class Session:
           this run was rendered from, slot tokens and all, absent when the
           checker is off
         - `image_labels.json`: the exhibits attached, in the order the
-          message attached them, each as `{"label", "caption"}` — the label
-          an `<img>` citation names, and the caption the paper prints beside
-          the crop (null where the manifest declared none)
+          message attached them, each as `{"label", "document", "caption",
+          "notes", "transcribed"}` — the label an `<img>` citation names, the
+          document it came out of (null for the article's own, a supplement's
+          name otherwise), the caption the paper prints beside the crop and
+          the footnote it prints under it (each null where the manifest
+          declared none), and whether the exhibit's content rode with the crop
+          as text
 
         All three prompts render deterministically from the config bundle,
         the template, and the role's model, so all three are captured HERE,
@@ -565,12 +583,11 @@ class Session:
             # stage fingerprint (checker_fp / review_fp) above, and its model
             # may be null too.
             "structure": structure or {},
-            # Per-role image omission: {role: true} for every enabled stage
-            # whose text-only model had the bundle's figures withheld. Empty
-            # when nothing was withheld; a role that accepts images is absent
-            # rather than recorded as false. The stderr warning at run start
-            # is the loud companion to this structural record.
-            "images_omitted": images_omitted or {},
+            # The PAPER's axes, in with the first write. A session that
+            # existed without them would be `in_progress` describing no
+            # input, and a kill in that gap would leave one no bundle can
+            # resume, since no bundle hashes to a value never written.
+            **(paper_axes or {}),
             # The operator's decoding block per role, verbatim, as the config
             # bundle wrote it; a role that wrote none is absent. Its
             # counterpart `decoding_params` is written per role as each role's
@@ -644,8 +661,9 @@ class Session:
         under new inputs.
 
         `expected_bundle` is the `PaperBundle` this resume was handed, and it
-        is checked against the three axes `capture_bundle_fingerprint` recorded
-        at session start, through the same `bundle_fingerprint` recipe. The
+        is checked against the five axes `create` recorded with the
+        session's first write, through the same `bundle_fingerprint`
+        recipe. The
         stage fingerprints cannot stand in for it: the paper is folded into
         none of them by design (the config axes say what was asked, the bundle
         axes say what it was asked of), so an edited `text.md`, a re-cropped
@@ -715,8 +733,49 @@ class Session:
                 )
         if expected_bundle is not None:
             current = bundle_fingerprint(expected_bundle)
+            # An axis the session never recorded is UNDETERMINED, not moved.
+            # A record carrying no value for an axis has nothing to compare,
+            # and reading the absent key as a mismatch would report
+            # a paper that changed and prescribe a fix that cannot work —
+            # no bundle hashes to None, so re-pointing `--paper` at the
+            # original directory returns the same refusal. The engine axis is
+            # read the same way (see `_drift_axis`).
+            unrecorded = [axis for axis in BUNDLE_AXES
+                          if meta.get(axis) is None]
             moved = [axis for axis in BUNDLE_AXES
-                     if meta.get(axis) != current[axis]]
+                     if meta.get(axis) is not None
+                     and meta.get(axis) != current[axis]]
+            # Unrecorded axes decide the REMEDY, because no bundle can clear
+            # them: re-pointing `--paper` at the original directory returns
+            # this same refusal. So where any axis is unrecorded the message
+            # says so and sends the operator to a fresh session, naming any
+            # axis that also moved rather than dropping it — the two facts are
+            # both true and only one of them has a fix.
+            if unrecorded:
+                named = _and_list(unrecorded)
+                one = len(unrecorded) == 1
+                also = ""
+                if moved:
+                    also = (
+                        " Separately, "
+                        + "; ".join(
+                            f"{axis} moved (session started with "
+                            f"{meta.get(axis)}, the bundle now supplied is "
+                            f"{current[axis]})" for axis in moved)
+                        + ".")
+                raise ResumeRefused(
+                    f"this session records no {named}, so whether the paper "
+                    f"is the one it started against cannot be settled: "
+                    + ("that axis was" if one else "those axes were")
+                    + " not written when it began."
+                    + (" The axes it does record all match." if not moved
+                       else "")
+                    + also
+                    + f" Re-pointing --paper at the original bundle will not "
+                    f"clear this, because no bundle hashes to a missing "
+                    f"value. Start a fresh session against the bundle you "
+                    f"mean to extract, under this engine."
+                )
             if moved:
                 detail = "; ".join(
                     f"{axis}: session started with {meta.get(axis)}, the "
@@ -724,11 +783,12 @@ class Session:
                     for axis in moved)
                 raise ResumeRefused(
                     f"the paper bundle changed ({detail}). Refusing to "
-                    f"resume: the conversation being replayed quotes the text "
-                    f"and figures this session started with, and its recorded "
-                    f"evidence was verified against them. Point --paper at "
-                    f"the original bundle, or start a fresh session against "
-                    f"the new one."
+                    f"resume: the conversation being replayed was built from "
+                    f"the material this session started with — its text, "
+                    f"crops, manifest, transcriptions and supplements — and "
+                    f"its recorded evidence was verified against it. Point "
+                    f"--paper at the original bundle, or start a fresh "
+                    f"session against the new one."
                 )
         s = cls(session_dir, meta)
         # A hard kill (power loss) mid-append can leave the last line of the

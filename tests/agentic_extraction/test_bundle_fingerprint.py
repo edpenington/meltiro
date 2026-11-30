@@ -13,6 +13,7 @@ something did: `text_fp` over `text.md`'s bytes, `figures_fp` over the cropped
 images, `manifest_fp` over the manifest's content.
 """
 
+import hashlib
 import json
 import shutil
 
@@ -69,9 +70,11 @@ def _orch(config_dir, bundle_dir, out_dir):
 # ---------------------------------------------------------------------------
 
 class TestShape:
-    def test_it_returns_the_four_values_self_prefixed(self, bundle_minimal_dir):
+    def test_it_returns_the_six_values_self_prefixed(
+            self, bundle_minimal_dir):
         fp = _fp(bundle_minimal_dir)
-        assert set(fp) == {"text_fp", "figures_fp", "manifest_fp", "bundle_fp"}
+        assert set(fp) == {"text_fp", "figures_fp", "manifest_fp",
+                           "tables_fp", "supplements_fp", "bundle_fp"}
         for name, value in fp.items():
             prefix, _, digest = value.partition(":")
             assert prefix == name
@@ -250,7 +253,7 @@ class TestRecordedWithTheRun:
         assert orch.session.meta["bundle_fp"] == \
             _fp(bundle_unicode_dir)["bundle_fp"]
 
-    def test_the_run_log_row_carries_all_four(
+    def test_the_run_log_row_carries_all_six(
             self, config_dir, bundle_minimal_dir, tmp_path):
         # The run log is the cross-run index a consumer sweeps, so the paper's
         # identity has to be a column there and not only a file in a session
@@ -260,17 +263,32 @@ class TestRecordedWithTheRun:
         expected = _fp(bundle_minimal_dir)
         assert {k: entry[k] for k in expected} == expected
 
-    def test_the_per_image_hashes_agree_with_figures_fp(
+    def test_the_per_image_hashes_are_what_figures_fp_covers(
             self, config_dir, bundle_minimal_dir, tmp_path):
-        # One recipe behind both records: the per-image hashes the transcript
-        # reads for re-crop drift are the same digests figures_fp is built
-        # from, so the two can never disagree about the same file.
-        from meltiro.fingerprint import figure_hashes
-
+        # ONE READ behind both records. The bundle reads each crop when it
+        # loads, and the session's per-crop digests and `figures_fp` are both
+        # taken of those bytes, so the two cannot describe one file
+        # differently however the directory moves afterwards.
+        #
+        # Both sides are checked against the fixture's own bytes rather than
+        # against a second call of the code under test: a recipe compared with
+        # itself agrees whatever it does.
         orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
-        bundle = load_bundle(bundle_minimal_dir)
-        assert orch.session.meta["image_hashes"] == \
-            figure_hashes(bundle.figures.values())
+        on_disk = {path.stem: path.read_bytes() for path
+                   in sorted((bundle_minimal_dir / "figures").glob("*.png"))}
+        assert on_disk, "the fixture must supply a crop"
+
+        assert orch.session.meta["image_hashes"] == {
+            label: {"sha256": hashlib.sha256(raw).hexdigest(),
+                    "byte_length": len(raw)}
+            for label, raw in on_disk.items()}
+
+        pairs = sorted((label, hashlib.sha256(raw).hexdigest())
+                       for label, raw in on_disk.items())
+        preimage = json.dumps(pairs, sort_keys=True, separators=(",", ":"))
+        assert _fp(bundle_minimal_dir)["figures_fp"] == \
+            "figures_fp:" + hashlib.sha256(
+                preimage.encode("utf-8")).hexdigest()
 
 
 # ---------------------------------------------------------------------------

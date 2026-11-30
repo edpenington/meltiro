@@ -515,9 +515,18 @@ class TestItReadsStartToFinish:
     def test_the_run_is_reached_early_in_the_document(self, document):
         """The measurable form of the same claim. Before the schemas moved,
         91% of the document sat ahead of the run; a check that the sections
-        merely exist would not have caught that."""
+        merely exist would not have caught that.
+
+        The bound is loose on purpose. What sits ahead of the run is the
+        instrument — the system messages and the catalogue — which is a fixed
+        size for a config bundle, while the run itself grows with the turns a
+        study takes, so the fraction is a fact about this fixture's paper and
+        this bundle's prose rather than about the document's shape. A bound
+        tight enough to move when a role's briefing gains a paragraph would
+        fail for a reason the docstring does not name.
+        """
         run = document.index("## 3. The extraction, turn by turn")
-        assert run < len(document) / 2, (
+        assert run < len(document) * 0.6, (
             f"the run starts {run / len(document):.0%} into the document")
 
     def test_2_5_indexes_the_tools_rather_than_printing_them(self, session):
@@ -563,7 +572,7 @@ class TestItReadsStartToFinish:
         exhibits = json.loads((session.session.instrument_dir /
                                "image_labels.json").read_text())
         assert exhibits, "the fixture bundle attached no exhibit to record"
-        assert "| Label | Caption | Footnote |" in figures
+        assert "| Label | Document | Caption | Footnote |" in figures
         recorded_notes = [e["notes"] for e in exhibits if e.get("notes")]
         assert recorded_notes, "the fixture recorded no exhibit footnote"
         for exhibit in exhibits:
@@ -571,6 +580,99 @@ class TestItReadsStartToFinish:
             assert exhibit["caption"] in figures
         for note in recorded_notes:
             assert note in figures
+
+    def test_2_6_says_which_document_each_crop_came_out_of(
+            self, config_dir, bundle_supplemented_dir, tmp_path):
+        """A label does not carry it, and after the run nothing else does.
+
+        The message keeps the article and its supplementary material in
+        separate sections, because a value read from a supplement is a claim
+        about that document; the sections are not in the record, and the
+        bundle directory is not required to still exist.
+        """
+        orch = _orch(config_dir, bundle_supplemented_dir, tmp_path / "runs")
+        orch.prepare_new_session()
+        figures = _between(render_transcript(orch.session.session_dir),
+                           "### 2.6 The figures", "### 2.7 ")
+
+        assert "| Label | Document |" in figures
+        assert "which document each crop came out of" in figures
+        rows = {line.split("|")[1].strip(): line.split("|")[2].strip()
+                for line in figures.splitlines() if line.startswith("| `")}
+        assert rows["`table_01`"] == "the article"
+        assert rows["`supplement_a_table_01`"] == "supplement_a"
+
+    def test_2_6_says_whether_each_exhibit_rode_with_its_content_as_text(
+            self, config_dir, bundle_minimal_dir, bundle_supplemented_dir,
+            tmp_path, monkeypatch):
+        """The one question the `transcribed` flag exists to answer.
+
+        A cell a reader is checking was either read as text or resolved off
+        pixels, and after the run the record is the only place that says
+        which. Both answers are asserted, on two bundles, because a column
+        that always prints one of them answers nothing.
+        """
+        def figures_section(bundle_dir, name):
+            orch = _orch(config_dir, bundle_dir, tmp_path / name)
+            orch.prepare_new_session()
+            return _between(render_transcript(orch.session.session_dir),
+                            "### 2.6 The figures", "### 2.7 ")
+
+        transcribed = figures_section(bundle_supplemented_dir, "with-tables")
+        assert "| Content as text |" in transcribed
+        # The bundle transcribes both of its exhibits, so both cells say yes.
+        for label in ("table_01", "supplement_a_table_01"):
+            row = next(line for line in transcribed.splitlines()
+                       if line.startswith(f"| `{label}`"))
+            assert "| yes |" in row, label
+
+        # And a bundle that transcribes nothing says so, in the same column.
+        bare = figures_section(bundle_minimal_dir, "no-tables")
+        assert "| Content as text |" in bare
+        row = next(line for line in bare.splitlines()
+                   if line.startswith("| `table_01`"))
+        assert "| no |" in row
+
+    def test_2_6_gives_the_one_reason_a_run_attaches_no_figures(
+            self, config_dir, bundle_unicode_dir, tmp_path):
+        """A paper supplying no crops, and the sentence a reader is given.
+
+        It is the whole of what section 2.6 says for such a run, so it has to
+        carry the reason as well as the fact: the extractor and the reviewer
+        are shown every exhibit, the checker the one a citation names, and a
+        run whose model cannot read one is refused before it starts, so a
+        bundle supplying none is the only way here.
+        """
+        orch = _orch(config_dir, bundle_unicode_dir, tmp_path / "runs")
+        orch.prepare_new_session()
+        figures = _between(render_transcript(orch.session.session_dir),
+                           "### 2.6 The figures", "### 2.7 ")
+        assert (
+            "No figures were attached to the extractor's prompt: the paper "
+            "bundle supplies none. The extractor and the reviewer are shown "
+            "every exhibit a bundle supplies and the checker the one a "
+            "citation names, so a run configured with a model that cannot "
+            "read one is refused before it starts — there is no other reason "
+            "this section can be empty."
+        ) in figures
+
+    @pytest.mark.parametrize("checks,said", [(2, True), (0, False)])
+    def test_2_6_says_a_crop_went_to_the_checker_only_when_one_ran(
+            self, config_dir, bundle_minimal_dir, tmp_path, checks, said):
+        # The sentence describes a call, so it is there for a run that makes
+        # one and absent for a run with the checker off: a document saying a
+        # crop was sent to a stage that never ran would be describing another
+        # run.
+        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+                     max_checks_per_field=checks)
+        orch.prepare_new_session()
+        # Bounded by the next top-level section: with the checker off, the
+        # subsections after 2.6 are not the same ones.
+        figures = _between(render_transcript(orch.session.session_dir),
+                           "### 2.6 The figures", "## 3. The extraction")
+        sentence = ("A field whose evidence cites one of these labels had "
+                    "the crop itself sent to the checker as its evidence.")
+        assert (sentence in figures) is said
 
     def test_2_6_tells_no_footnote_apart_from_no_footnotes_recorded(
             self, session):
@@ -618,7 +720,7 @@ class TestItReadsStartToFinish:
         figures = _between(render_transcript(session.session.session_dir),
                            "### 2.6 The figures",
                            "### 2.7 The checker's per-field scaffold")
-        assert "| Label | Caption | Footnote |" in figures
+        assert "| Label | Document | Caption | Footnote |" in figures
         for exhibit in exhibits:
             assert f"`{exhibit['label']}`" in figures
         assert "*(not recorded)*" in figures
@@ -635,6 +737,7 @@ class TestItReadsStartToFinish:
             document.index("## 7. The tool definitions in full"):]
         tools = json.loads((session.session.instrument_dir /
                             "tool_definitions.json").read_text())
+        assert tools, "an empty catalogue makes every assertion below vacuous"
         for tool in tools:
             assert tool["description"] in appendix
             assert json.dumps(tool["input_schema"], indent=2,
@@ -647,6 +750,7 @@ class TestItReadsStartToFinish:
                     "diagnostics" / "transcript.md").read_text()
         tools = json.loads((session.session.instrument_dir /
                             "tool_definitions.json").read_text())
+        assert tools, "an empty catalogue makes every assertion below vacuous"
         for tool in tools:
             anchor = f'<a id="tool-{tool["name"].replace("_", "-")}"></a>'
             assert document.count(anchor) == 1, tool["name"]
@@ -953,7 +1057,13 @@ class TestOneCodePath:
         before = {p.name: p.read_bytes()
                   for p in (session_dir / "diagnostics").iterdir()
                   if p.is_file()}
-        assert render_transcript(session_dir) == render_transcript(session_dir)
+        # Two renders of the same session. The length floor is what stops
+        # the equality being vacuous: an empty document, or a renderer that
+        # returned nothing at all, compares equal to itself.
+        first = render_transcript(session_dir)
+        second = render_transcript(session_dir)
+        assert first == second
+        assert len(first) > 1000
         after = {p.name: p.read_bytes()
                  for p in (session_dir / "diagnostics").iterdir()
                  if p.is_file()}
@@ -1408,3 +1518,46 @@ class TestStrictInputs:
         assert exit_info.value.code == 1
         assert not out.exists()
         assert "no such session directory" in capsys.readouterr().err
+
+
+class TestTheTranscriptNamesThePaper:
+    """The document says what the run was asked, and now what it was asked OF.
+
+    Its fingerprint section rests on "the same stage fingerprint plus the same
+    INPUT means the same question", and printed no part of the input: a reader
+    holding two transcripts could compare everything the run chose and nothing
+    the paper supplied. The axes are also what a refused resume names, so a
+    reader chasing one had nowhere to look it up.
+    """
+
+    def test_every_paper_axis_is_rendered_with_its_value(self, session):
+        document = (session.session.session_dir /
+                    "diagnostics" / "transcript.md").read_text()
+        meta = session.session.meta
+        for axis in ("bundle_fp", "text_fp", "figures_fp", "manifest_fp",
+                     "tables_fp", "supplements_fp"):
+            assert f"`{axis}`" in document, axis
+            assert meta[axis] in document, axis
+
+    def test_a_session_missing_an_axis_says_so_rather_than_blank(
+            self, session):
+        # A session recorded before an axis existed renders without it, and
+        # the row says which — the same distinction the resume gate draws
+        # between an axis that moved and one that was never written.
+        from meltiro.transcript import render_transcript
+
+        meta = dict(session.session.meta)
+        recorded = meta.pop("supplements_fp")
+        (session.session.session_dir / "diagnostics" / "run.json").write_text(
+            json.dumps(meta), encoding="utf-8")
+        document = render_transcript(session.session.session_dir)
+
+        # THE ROW, not the token: seven other rows of this document print
+        # `*(not recorded)*` for their own absences, so a document holding it
+        # somewhere says nothing about this axis.
+        row = next(line for line in document.splitlines()
+                   if line.startswith("| `supplements_fp` |"))
+        assert row.split("|")[2].strip() == "*(not recorded)*"
+        # And the value it had is gone from the row rather than lingering
+        # beside the notice.
+        assert recorded not in row

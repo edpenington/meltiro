@@ -19,9 +19,9 @@ import shutil
 from pathlib import Path
 
 import pytest
-from alteksto.bundle import figure_files, validate_bundle
+from alteksto.bundle import SCHEMA_VERSION, figure_files, validate_bundle
 
-from meltiro.bundle import PaperBundle, load_bundle
+from meltiro.bundle import PaperBundle, load_bundle, normalise_label
 from meltiro.errors import BundleError
 
 
@@ -45,9 +45,14 @@ def _base_manifest():
     manifest declares the one image the fixture carries; a test that changes
     the figure set changes this too. No `doi`, `summary` or exhibit `notes`:
     the optional keys are added by the tests that are about them.
+
+    The declared version is the format's own `SCHEMA_VERSION` rather than a
+    number written down here. Every test built on this manifest is about some
+    other key, so a hand-copied version would put all of them one format bump
+    away from failing for a reason none of them is testing.
     """
     return {
-        "schema_version": 2,
+        "schema_version": SCHEMA_VERSION,
         "id": "demo-001",
         "title": "A title",
         "exhibits": [
@@ -97,16 +102,21 @@ class TestTheVerdictIsTheFormats:
     @pytest.mark.parametrize("manifest", [
         pytest.param("{not json", id="not-json"),
         pytest.param('["a", "list"]', id="not-an-object"),
-        pytest.param('{"schema_version": 2, "title": "T", "exhibits": []}',
-                     id="no-id"),
-        pytest.param('{"schema_version": 2, "id": "x", "exhibits": []}',
-                     id="no-title"),
-        pytest.param('{"schema_version": 2, "id": "x", "title": "T"}',
-                     id="no-exhibits"),
-        pytest.param('{"schema_version": 2, "id": "x", "title": "T", '
-                     '"exhibits": [{"caption": "T1."}]}', id="no-label"),
-        pytest.param('{"schema_version": 2, "id": "x", "title": "T", '
-                     '"exhibits": {"table_01": "T1."}}', id="exhibits-a-dict"),
+        pytest.param(json.dumps(
+            {"schema_version": SCHEMA_VERSION, "title": "T", "exhibits": []}),
+            id="no-id"),
+        pytest.param(json.dumps(
+            {"schema_version": SCHEMA_VERSION, "id": "x", "exhibits": []}),
+            id="no-title"),
+        pytest.param(json.dumps(
+            {"schema_version": SCHEMA_VERSION, "id": "x", "title": "T"}),
+            id="no-exhibits"),
+        pytest.param(json.dumps(
+            {"schema_version": SCHEMA_VERSION, "id": "x", "title": "T",
+             "exhibits": [{"caption": "T1."}]}), id="no-label"),
+        pytest.param(json.dumps(
+            {"schema_version": SCHEMA_VERSION, "id": "x", "title": "T",
+             "exhibits": {"table_01": "T1."}}), id="exhibits-a-dict"),
     ])
     def test_a_refusal_is_always_a_BundleError(self, good_bundle, manifest):
         """Whatever is wrong with the directory, the caller catches one thing.
@@ -154,7 +164,7 @@ class TestLoadBundle:
         assert b.exhibits["table_01"].startswith("Table 1.")
         assert b.exhibit_notes["table_01"].startswith("CI, confidence")
 
-    def test_the_notes_map_is_the_one_field_with_a_default(self):
+    def test_the_notes_map_defaults_to_empty(self):
         # `PaperBundle` is on the library surface, so a consumer constructs
         # one: a test fake, a fixture, a bundle assembled in memory. A
         # footnote map every such caller has to pass would make "this paper's
@@ -162,7 +172,8 @@ class TestLoadBundle:
         # that is simply true.
         bundle = PaperBundle(
             root=Path("/nowhere"), study_id="x", title="T", doi=None,
-            summary=None, text="Methods.", figures={}, exhibits={})
+            summary=None, text="Methods.", manifest={}, figures={},
+            figure_bytes={}, exhibits={})
         assert bundle.exhibit_notes == {}
 
     def test_frozen(self, bundle_minimal_dir):
@@ -237,3 +248,33 @@ class TestLoadBundle:
         b = load_bundle(good_bundle)
         assert b.figures == figure_files(good_bundle)
         assert set(b.figures) == {"table_01"} == set(b.exhibits)
+
+
+class TestNormaliseLabel:
+    """The one rule every consumer looks an exhibit up by.
+
+    Eleven sites resolve a citation through it — the dispatcher validating
+    `<img>`, the maps a message is built from, the quote checker, the crop the
+    checker attaches, the validator's label set — and the collision refusal in
+    `consumer_problems` is justified by all of them agreeing. It had no test
+    of its own, so what a label MEANS here was written down only in prose.
+    """
+
+    def test_surrounding_whitespace_is_dropped_and_case_is_ignored(self):
+        for spelling in ("table_01", "Table_01", "TABLE_01", " table_01 ",
+                         "\tTable_01\n"):
+            assert normalise_label(spelling) == "table_01", spelling
+
+    def test_nothing_else_is_touched(self):
+        # Interior whitespace, punctuation and non-ASCII letters are part of
+        # the label: the two option normalisers elsewhere collapse interior
+        # runs, and this one must not, or two exhibits the format holds apart
+        # would collide under the key a citation resolves on.
+        assert normalise_label("table  01") == "table  01"
+        assert normalise_label("table-01.a") == "table-01.a"
+        assert normalise_label("TABLEAU_ÉTÉ") == "tableau_été"
+
+    def test_a_non_string_is_read_as_its_text(self):
+        # A label arrives from JSON a model wrote, so it is not guaranteed to
+        # be a string; the lookup must still produce a key rather than raise.
+        assert normalise_label(1) == "1"
