@@ -15,7 +15,7 @@ abstract: >-
   committed to the extraction output and errors returned to the agent with an
   informative error message. Wherever a field is linked to evidence, a quote is
   deterministically checked for its verbatim presence in the paper text and a
-  figure or table reference for its label resolving to a supplied crop, and,
+  figure or table reference for its name resolving to a supplied picture, and,
   where the checker is enabled, the interpretation of that evidence is
   cross-checked by an LLM.
   Three deliberately uncorrelated roles participate: an Extractor, a per-field

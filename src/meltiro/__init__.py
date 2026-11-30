@@ -25,9 +25,10 @@ wants it imports it from there.
 Everything above is importable with direktoro absent. That is what lets a
 package-reading consumer install this wheel `--no-deps` — a way of skipping the
 PROVIDER LAYER (direktoro and the provider SDKs it brings), not a claim that
-the package has no dependencies. `alteksto` and `pyyaml` are still required by
-this import itself (`meltiro.paper` and `meltiro.reference_lists`), and
-`python-dotenv` by the CLI, so such a consumer installs those three by hand.
+the package has no dependencies. `alteksto` (with its own dependencies, lxml,
+Pillow and PyMuPDF) and `pyyaml` are still required by this import itself
+(`meltiro.paper` and `meltiro.reference_lists`), and `python-dotenv` by the
+CLI, so such a consumer installs those by hand.
 `meltiro.cli` imports direktoro at module scope and is outside the promise:
 the contract is about `import meltiro`, not about the command.
 """

@@ -335,13 +335,19 @@ shown is alteksto's rendition:
   `<q>` is checked verbatim against it (and against each supplement's text).
   The match reads markdown's escapes and HTML's character references as the
   characters they encode, so `[95% CI]` matches `\[95% CI\]` and `p < 0.05`
-  matches `p &lt; 0.05`; it does not read emphasis, so an italic statistic
-  rendered `*N* = 42` has to be quoted with its asterisks.
-- **Each exhibit with a picture** (every figure, and each table the paper
+  matches `p &lt; 0.05`. Inside a table cell, italics and bold drop away, a
+  line break is a space, and a superscript or subscript is marked `^` or `_`,
+  so `10<sup>-5</sup>` is quoted `10^-5` and never passes as the range
+  `10-5`. Markdown emphasis is not read, so an italic statistic rendered
+  `*N* = 42` in prose has to be quoted with its asterisks.
+- **Every picture of every exhibit** (each figure, and each table the paper
   carries as a picture, with or without its data) is attached to the message
   under its rendition name, which is what `<img>name</img>` cites, beside the
-  label and caption the paper prints. A table carried only as data has no
-  picture and is cited by quoting it. **No check reads a picture.**
+  label and caption the paper prints; an exhibit printed as several pictures
+  sends each, named `fig1`, `fig1-2`, `fig1-3`. A table carried only as data
+  has no picture and is cited by quoting it. Pictures inside a table's cells
+  or a caption are named in the text and not attached. **No check reads a
+  picture.**
 - **Each supplement** the package declares arrives after the article in a
   delimited section of its own, opened by a line naming it `supN` (its number
   among the declared supplements) with the title the paper prints for it.
@@ -353,11 +359,16 @@ shown is alteksto's rendition:
   identity. Without one the Checker uses the extracted field the template
   marks `role: summary`, and failing that, title plus DOI.
 
-**Beyond the format, this pipeline refuses two things**, each because a role
-would be misinformed by it: a supplement title of more than one line, since it
-is printed inside the line that opens the supplement's section; and any text
-(the article, a supplement, an exhibit's caption) that spells a line the
-engine writes around the material it sends a model. `meltiro validate-package`
+**Beyond the format, this pipeline refuses three things.** A paper whose
+pictures one message could not carry: the extractor and the reviewer are each
+sent every picture at once, so more than 100, any over 5 MB as sent, over
+8000 px on a side (2000 px once there are more than 20), or more than 32 MB in
+all would fail on the first call, after spend had begun; it is refused at load
+instead, naming the paper and the picture. A supplement title of more than
+one line, since it is printed inside the line that opens the supplement's
+section. And any text (the article, a supplement, an exhibit's caption, an
+unconverted supplement's file name or reason) that spells a line the engine
+writes around the material it sends a model. `meltiro validate-package`
 prints alteksto's problems and this pipeline's, labelled `[format]` or
 `[meltiro]` by the side that found it.
 
@@ -678,8 +689,10 @@ own instead, recorded with the run and folded into nothing:
   article moves, and when a newer alteksto renders it differently.
 - `figures_fp` — the article's pictures, as sorted (name, content-hash) pairs.
   A paper with none hashes a fixed token, so "no pictures" is a recorded fact.
-- `sidecar_fp` — `package.json` as canonical JSON: the package's identity,
-  its sources' hashes and the alteksto version that produced it.
+- `sidecar_fp` — what `package.json` says that identifies the paper or
+  reaches a role: the id, the identity record, each source's hash, and each
+  supplement's file, hash, title, and whether and why not it was converted.
+  When it was generated and which checks it passed are left out.
 - `supplements_fp` — each supplement's name, title, whether it was converted,
   its text and its pictures. Separate from the axes above, so supplementary
   material landing later leaves the article's axes alone.
@@ -687,8 +700,10 @@ own instead, recorded with the run and folded into nothing:
 
 Each part moves only for its own input, so `run_fp` says what was asked and
 `paper_fp` what it was asked of, and either can be compared while the other
-varies. The alteksto that read the paper is recorded beside them as
-`alteksto_version`.
+varies. The alteksto that read and rendered the paper is recorded beside
+them as `alteksto_version`, `alteksto_commit` (from pip's install record) and
+`alteksto_source_hash` (a digest of `alteksto.format`), and a resume refused
+because the rendering changed says so.
 
 *meltiro*'s own prose — the engine prompts each role opens with, the framing the
 engine writes around your prompts, and every tool result and validation error it

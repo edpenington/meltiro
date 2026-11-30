@@ -339,9 +339,8 @@ def _installed_version(package):
 def test_the_installed_sister_is_the_pinned_release(package):
     # What a green suite was green against. A sister resolved from a local
     # checkout or from a default branch's tip is not this release, and the
-    # difference is not cosmetic: alteksto validates a manifest against
-    # exactly its own schema version, so its tip moving refuses every fixture
-    # here.
+    # difference is not cosmetic: alteksto's renderer is what every role
+    # reads, so its tip moving changes the text a run is shown.
     _require(package)
     installed = _installed_version(package)
     pinned = _pinned_sisters()[package]["version"]
@@ -444,8 +443,7 @@ def _check_floor_names_the_pin(package, specs, source):
     One number written in the two files that have to say it: pyproject.toml
     for a consumer installing meltiro, the pin file for this tree. They move
     together. A floor BELOW the pin admits a release no run here has been
-    green against — and alteksto validates a manifest against exactly its own
-    release's schema version, so an admitted older one refuses every fixture.
+    green against.
     A floor ABOVE it declares a release this tree has never run, and that
     failure surfaces as an opaque resolution error in CI's install step.
     """
