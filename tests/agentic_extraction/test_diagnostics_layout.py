@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from direktoro import NormalisedUsage
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.diagnostics import DIAGNOSTICS_LEVELS
@@ -179,7 +179,7 @@ class TestLevels:
 def _orch(config_dir, bundle_dir, out_dir, *, cap, diagnostics):
     """Extractor-only Orchestrator (checker and reviewer off)."""
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(
             max_tokens=1024, checker_model="claude-sonnet-4-6"),
@@ -200,7 +200,7 @@ def _view_summary_turn(tool_id):
 
 @pytest.mark.parametrize("level", DIAGNOSTICS_LEVELS)
 def test_a_session_resumes_and_completes_at_every_level(
-        config_dir, bundle_minimal_dir, tmp_path, level):
+        config_dir, paper_minimal_dir, tmp_path, level):
     """The minimum really is sufficient to resume.
 
     Replay rebuilds the conversation from `tool_calls.jsonl`, which every
@@ -208,7 +208,7 @@ def test_a_session_resumes_and_completes_at_every_level(
     into the same conversation, and finalises exactly as a `full` one does.
     """
     out_dir = tmp_path / "runs"
-    orch1 = _orch(config_dir, bundle_minimal_dir, out_dir, cap=1,
+    orch1 = _orch(config_dir, paper_minimal_dir, out_dir, cap=1,
                   diagnostics=level)
     orch1.prepare_new_session()
     orch1._adapter_for_role = lambda role: object()
@@ -226,7 +226,7 @@ def test_a_session_resumes_and_completes_at_every_level(
     # disk is complete at every level.
     assert (session_dir / "diagnostics" / "field_history.json").exists()
 
-    orch2 = _orch(config_dir, bundle_minimal_dir, out_dir, cap=1,
+    orch2 = _orch(config_dir, paper_minimal_dir, out_dir, cap=1,
                   diagnostics=level)
     orch2.resume_session(session_dir)
     # The conversation was rebuilt from the event log alone: the paused turn
@@ -256,12 +256,12 @@ def test_a_session_resumes_and_completes_at_every_level(
 
 
 def test_a_resume_records_the_level_it_ran_under(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The level is operational, on exactly the terms `caps` are: a resume may
     change it, run.json reports the CURRENT segment, and the `resumed` event
     is the per-segment history."""
     out_dir = tmp_path / "runs"
-    orch1 = _orch(config_dir, bundle_minimal_dir, out_dir, cap=1,
+    orch1 = _orch(config_dir, paper_minimal_dir, out_dir, cap=1,
                   diagnostics="minimal")
     orch1.prepare_new_session()
     orch1._adapter_for_role = lambda role: object()
@@ -269,7 +269,7 @@ def test_a_resume_records_the_level_it_ran_under(
     assert orch1.run() == "in_progress"
     session_dir = orch1.session.session_dir
 
-    orch2 = _orch(config_dir, bundle_minimal_dir, out_dir, cap=1,
+    orch2 = _orch(config_dir, paper_minimal_dir, out_dir, cap=1,
                   diagnostics="full")
     orch2.resume_session(session_dir)
     assert orch2.session.meta["diagnostics"] == "full"
@@ -288,12 +288,12 @@ def test_a_resume_records_the_level_it_ran_under(
 
 
 def test_the_level_moves_no_fingerprint(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The level changes which diagnostics files are written and nothing about
     what any model is asked, so it must ride in no fingerprint. If it ever
     did, two runs of one config at different levels would stop comparing."""
     fps = [
-        _orch(config_dir, bundle_minimal_dir, tmp_path / level, cap=5,
+        _orch(config_dir, paper_minimal_dir, tmp_path / level, cap=5,
               diagnostics=level)._build_fingerprints()
         for level in DIAGNOSTICS_LEVELS
     ]

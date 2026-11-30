@@ -1,4 +1,4 @@
-"""Verbatim-quote validation for evidence envelopes.
+r"""Verbatim-quote validation for evidence envelopes.
 
 `normalise_quote_text` is the single source of truth for the canonical form
 used in comparisons. It is applied identically to the candidate quote and to
@@ -11,14 +11,18 @@ tolerance. Fuzzy scoring appears in exactly one place and never accepts
 anything: `suggest_nearest_text` uses it to show a model what the paper says
 at the point it was aiming for, so a near miss can be corrected.
 
-Markdown syntax is NOT normalised away. Where a converter renders an
-italicised statistic as `*N* = 1,227`, that is the quote that passes; the
-reader-facing `N = 1,227` is rejected. This function decides whether a value
-is supported by the paper, so every character it agrees to ignore is a
-character a fabricated quote can differ by. The burden sits on the
-converter: the paper-bundle contract in the README asks it to keep inline
-emphasis out of running text. Anything added to the normalisation list below
-must clear the same bar — it cannot make a wrong quote look right.
+The paper text is markdown (alteksto's rendition), and two of its spellings
+are encodings of a literal character rather than markup: a backslash escape
+(`\[95% CI\]`, `\$12,000`) and, inside an HTML table, a character reference
+(`p &lt; 0.05`). Both sides are read before matching (`markdown_reading`), so
+a quote matches whether it copies the encoding or the character it encodes.
+
+Markup is NOT normalised away. Where the rendition writes an italicised
+statistic as `*N* = 1,227`, that is the quote that passes; the reader-facing
+`N = 1,227` is rejected. This function decides whether a value is supported
+by the paper, so every character it agrees to ignore is a character a
+fabricated quote can differ by. Anything added to the normalisation list
+below must clear the same bar — it cannot make a wrong quote look right.
 
 Every quote gets two readings, and either matching is enough: the literal
 reading, tried first, and the reading with bracketed interpolations removed
@@ -41,13 +45,14 @@ where in the paper the quote landed; `find_quote` is its boolean wrapper.
 """
 
 import difflib
+import html
 import re
 import unicodedata
 from bisect import bisect_left
 from collections import namedtuple
 from functools import lru_cache
 
-from meltiro.bundle import normalise_label
+from meltiro.paper import normalise_label
 
 
 # Page-break markers inserted by the upstream text-extraction step. Removed before
@@ -78,6 +83,16 @@ SMART_QUOTE_MAP = str.maketrans({
     chr(0x2014): "-",  # em dash (U+2014)
     "−": "-",  # minus sign
 })
+
+# A markdown backslash escape of ASCII punctuation (CommonMark), and an HTML
+# character reference. Each encodes one literal character.
+_ENCODED_CHARACTER = re.compile(
+    r"\\([!-/:-@\[-`{-~])"
+    r"|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+
+# An HTML tag, whole or cut off at the end of a span, for keeping table markup
+# out of a suggestion.
+_HTML_TAG = re.compile(r"</?[A-Za-z][^<>]*>?|</?$")
 
 # Final pass: collapse any run of whitespace (incl. tabs and remaining
 # newlines) to a single ASCII space.
@@ -172,6 +187,36 @@ _TRAILING_PUNCT = re.compile(r"[.,;:!?]+\s*$")
 # (`the patients [in the trial] received`) and an insertion tight against a
 # number (`35.6 [%]`) both leave the surrounding text as the paper writes it.
 _BRACKET_INTERPOLATION = re.compile(r"\s*\[[^\[\]]*\]")
+
+
+def _decoded(match):
+    return match.group(1) if match.group(1) else html.unescape(match.group(0))
+
+
+def markdown_reading(text, index_map=None):
+    """`text` with every backslash escape and character reference replaced
+    by the character it encodes, and `index_map` kept in step (each decoded
+    character maps to the start of its encoding). An unknown reference is
+    left as written."""
+    if not text or ("\\" not in text and "&" not in text):
+        return text, index_map
+    parts, out_map, pos = [], [] if index_map is not None else None, 0
+    for match in _ENCODED_CHARACTER.finditer(text):
+        decoded = _decoded(match)
+        parts.append(text[pos:match.start()])
+        parts.append(decoded)
+        if out_map is not None:
+            out_map.extend(index_map[pos:match.start()])
+            out_map.extend([index_map[match.start()]] * len(decoded))
+        pos = match.end()
+    parts.append(text[pos:])
+    if out_map is not None:
+        out_map.extend(index_map[pos:])
+    return "".join(parts), out_map
+
+
+def _read(text):
+    return markdown_reading(text)[0]
 
 
 def _strip_editorial(text):
@@ -479,7 +524,8 @@ def _paper_haystacks(paper_text):
     Cached: one tool call can carry many fields, each with several quotes,
     and every one of them is checked against the same paper.
     """
-    identity = list(range(len(paper_text)))
+    paper_text, identity = markdown_reading(
+        paper_text, list(range(len(paper_text))))
 
     plain = _checked_haystack(
         _tracked_sub(PAGE_BREAK_PATTERN, " ", paper_text, identity),
@@ -638,6 +684,7 @@ def _locate_one_fragment(fragment, paper_text, min_start=None):
        `case_folded`.
     """
     haystacks = _paper_haystacks(paper_text)
+    fragment = _read(fragment)
 
     # Tier 1: direct substring.
     at = _find_from(haystacks.plain, fragment, min_start)
@@ -1029,7 +1076,7 @@ def suggest_nearest_text(quote, paper_text):
     if fragment is None:
         return None
 
-    needle = normalise_quote_text(fragment)[:_SUGGEST_MAX_CHARS]
+    needle = normalise_quote_text(_read(fragment))[:_SUGGEST_MAX_CHARS]
     if len(needle) < _SUGGEST_MIN_CHARS:
         return None
 
@@ -1060,8 +1107,10 @@ def suggest_nearest_text(quote, paper_text):
 
     span_start, span_end = _snap_to_word_bounds(
         paper_text, span_start, span_end)
-    shown = WHITESPACE_RUN_PATTERN.sub(
-        " ", paper_text[span_start:span_end]).strip()
+    # As a reader reads it: encodings decoded, and table markup left out,
+    # since a quote never spans a cell boundary.
+    shown = _read(_HTML_TAG.sub(" ", paper_text[span_start:span_end]))
+    shown = WHITESPACE_RUN_PATTERN.sub(" ", shown).strip()
     if not shown:
         return None
     if len(shown) > _SUGGEST_PREVIEW_CHARS:
@@ -1179,11 +1228,11 @@ def validate_evidence(evidence, paper_text, image_labels, value,
 
     Args:
         evidence: str | None, the field's evidence string. May contain
-            any combination of <q>...</q> quote blocks, <img>label</img>
+            any combination of <q>...</q> quote blocks, <img>name</img>
             image references, and interpretive prose outside the tags.
         paper_text: full normalised-on-the-fly paper text
-        image_labels: set[str] of figure filename stems
-            (e.g. {"table_01", "figure_02"})
+        image_labels: set[str] of normalised exhibit names with a picture
+            (e.g. {"tab1", "fig2"})
         value: the field's extracted value (or None)
         field_path: dotted path used in error messages
         evidence_required: True for fields whose YAML spec sets
@@ -1275,9 +1324,9 @@ def validate_evidence(evidence, paper_text, image_labels, value,
                 "message": (
                     f"Quote not found in paper text after normalisation: "
                     f"'{preview}'.{nearest_hint} Copy a verbatim substring "
-                    f"including punctuation, or, if the information is in a "
-                    f"figure or table, use <img>label</img> with one of the "
-                    f"available labels: {labels_hint}."
+                    f"including punctuation, or, if the information is read "
+                    f"off a picture, use <img>name</img> with one of the "
+                    f"available names: {labels_hint}."
                 ),
             })
 
@@ -1286,7 +1335,7 @@ def validate_evidence(evidence, paper_text, image_labels, value,
             errors.append({
                 "path": f"{field_path}.evidence[<img>{i}]",
                 "code": "empty_image_label",
-                "message": "Each <img>...</img> block must contain a label.",
+                "message": "Each <img>...</img> block must contain a name.",
             })
             continue
         if normalise_label(img) not in image_labels:
@@ -1295,7 +1344,7 @@ def validate_evidence(evidence, paper_text, image_labels, value,
                 "path": f"{field_path}.evidence[<img>{i}]",
                 "code": "unknown_image_label",
                 "message": (
-                    f"Image label '{img.strip()}' is not in the available "
+                    f"Image name '{img.strip()}' is not in the available "
                     f"set: {labels_hint}."
                 ),
             })
@@ -1314,7 +1363,7 @@ def validate_evidence(evidence, paper_text, image_labels, value,
             "message": (
                 "value is set but the evidence string has no <q>...</q> "
                 "quote or <img>...</img> reference. Required-evidence "
-                "fields need at least one. Available image labels: "
+                "fields need at least one. Available image names: "
                 f"{labels_hint}."
             ),
         })

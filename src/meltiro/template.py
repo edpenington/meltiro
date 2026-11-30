@@ -48,9 +48,9 @@ _VALID_EVIDENCE = {"required", "optional"}
 # Allowed values for the per-field `role:` flag. A role marks a field for
 # mechanical wiring by the pipeline (never by field name):
 #   - `summary`: this field's extracted value is the Checker's study-identity
-#     context when the paper bundle carries no manifest `summary`.
+#     context when the paper package carries no abstract.
 # `summary` is the only role: the study id is a pipeline concern sourced from
-# the bundle manifest and recorded in the run's output metadata, not a template
+# the package id and recorded in the run's output metadata, not a template
 # field, so there is no `role: study_id`.
 # A role-bearing field must be a plain-string field, sit in its role's scope,
 # and at most one field may claim each role; these constraints are enforced in

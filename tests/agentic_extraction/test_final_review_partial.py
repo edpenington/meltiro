@@ -118,6 +118,7 @@ def _review_orch(tmp_path, template, paper_text, image_labels, response,
     )
     orch.study_id = "demo-001"
     orch.paper_text = paper_text
+    orch.quote_text = paper_text
     orch.figures = []
     orch.image_labels = image_labels
     # No bundle here, so no declared exhibit captions and no exhibit

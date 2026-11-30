@@ -2,26 +2,24 @@
 
 The three config axes a resume is refused on — config_fp, checker_fp, review_fp
 — fold in no part of the paper, by design: the config axes say what was asked
-and the bundle axes say what it was asked of (see
-`fingerprint.bundle_fingerprint`). So an edited `text.md`, a re-cropped figure
-or a rewritten manifest moves none of them, and without a gate of its own a
+and the paper axes say what it was asked of (see
+`fingerprint.paper_fingerprint`). So an edited article, a replaced picture
+or a rewritten package.json moves none of them, and without a gate of its own a
 resume would replay a conversation whose earlier turns quote the OLD paper into
 a new one, verifying fresh evidence against different text and shipping one
 extraction citing two sources.
 
 `Session.resume` therefore compares the paper's own axes too, through the same
-`bundle_fingerprint` recipe that recorded them at session start, and names
+`paper_fingerprint` recipe that recorded them at session start, and names
 whichever moved.
 
 Offline: a real Session backs a real Orchestrator, the extractor loop is
 stubbed, and no provider is reached.
 """
 
-import shutil
-
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import ResumeRefused
@@ -36,7 +34,7 @@ EXTRACTOR = "claude-opus-4-8"
 def _orch(config_dir, bundle_dir, out_dir):
     """An extractor-only Orchestrator (checker and reviewer off)."""
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(
             max_tokens=1024, checker_model="claude-sonnet-4-6"),
@@ -48,11 +46,12 @@ def _orch(config_dir, bundle_dir, out_dir):
 
 
 @pytest.fixture
-def paper(tmp_path, bundle_minimal_dir):
-    """A writable copy of the paper bundle, so a test can edit it mid-run."""
-    dst = tmp_path / "paper"
-    shutil.copytree(bundle_minimal_dir, dst)
-    return dst
+def paper(tmp_path, paper_minimal_dir, copy_package):
+    """A writable copy of the paper package, so a test can edit it mid-run."""
+    return copy_package(paper_minimal_dir, tmp_path)
+
+
+ARTICLE_WORDS = "Retrospective cohort study using linked routine inspection"
 
 
 def _paused(config_dir, paper, out):
@@ -72,47 +71,57 @@ def test_an_unchanged_paper_resumes(config_dir, paper, tmp_path):
 
 
 def test_an_edited_text_refuses_and_names_the_axis(
-        config_dir, paper, tmp_path):
+        config_dir, paper, tmp_path, edit_article):
     out = tmp_path / "runs"
     session_dir = _paused(config_dir, paper, out)
 
-    text = paper / "text.md"
-    text.write_text(text.read_text(encoding="utf-8") +
-                    "\n\nAn appendix nobody had read.\n", encoding="utf-8")
+    edit_article(paper, ARTICLE_WORDS, "Prospective cohort study using")
 
     orch = _orch(config_dir, paper, out)
     with pytest.raises(ResumeRefused) as caught:
         orch.resume_session(session_dir)
     message = str(caught.value)
-    assert "the paper bundle changed" in message
+    assert "the paper changed" in message
     assert "text_fp" in message
-    # The axes that did NOT move are not named, so the message points at one
-    # file rather than at the bundle in general.
+    # The axes that did NOT move are not named.
     assert "figures_fp" not in message
-    assert "manifest_fp" not in message
+    assert "sidecar_fp" not in message
 
 
-def test_an_edited_manifest_refuses_and_names_its_own_axis(
-        config_dir, paper, tmp_path):
+def test_an_edited_sidecar_refuses_and_names_its_own_axis(
+        config_dir, paper, tmp_path, edit_sidecar):
     out = tmp_path / "runs"
     session_dir = _paused(config_dir, paper, out)
 
-    import json
-    manifest_path = paper / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["title"] = "A different title entirely"
-    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    edit_sidecar(paper, lambda s: s.update(generated="2027-01-01"))
 
     orch = _orch(config_dir, paper, out)
     with pytest.raises(ResumeRefused) as caught:
         orch.resume_session(session_dir)
     message = str(caught.value)
-    assert "the paper bundle changed" in message
-    assert "manifest_fp" in message
+    assert "the paper changed" in message
+    assert "sidecar_fp" in message
     assert "text_fp" not in message
 
 
-def test_the_paper_gate_is_not_the_config_gate(config_dir, paper, tmp_path):
+def test_a_replaced_picture_refuses_and_names_its_own_axis(
+        config_dir, paper, tmp_path):
+    out = tmp_path / "runs"
+    session_dir = _paused(config_dir, paper, out)
+
+    picture = paper / "table_01.png"
+    picture.write_bytes(picture.read_bytes() + b"\0")
+
+    orch = _orch(config_dir, paper, out)
+    with pytest.raises(ResumeRefused) as caught:
+        orch.resume_session(session_dir)
+    message = str(caught.value)
+    assert "figures_fp" in message
+    assert "text_fp" not in message
+
+
+def test_the_paper_gate_is_not_the_config_gate(
+        config_dir, paper, tmp_path, edit_article):
     """The point of the gate: an edited paper moves NO config axis, so nothing
     the drift gate compares could have caught this."""
     out = tmp_path / "runs"
@@ -120,9 +129,7 @@ def test_the_paper_gate_is_not_the_config_gate(config_dir, paper, tmp_path):
     orch1.prepare_new_session()
     before = orch1._build_fingerprints()
 
-    text = paper / "text.md"
-    text.write_text(text.read_text(encoding="utf-8") + "\nmore text\n",
-                    encoding="utf-8")
+    edit_article(paper, ARTICLE_WORDS, "Prospective cohort study using")
 
     after = _orch(config_dir, paper, out)._build_fingerprints()
     assert before == after
@@ -135,7 +142,7 @@ class TestAnAxisTheSessionNeverRecorded:
     This is what an upgrade actually looks like: the axes a run records grow,
     and a session paused under the previous engine has no value for the new
     ones. Read as a mismatch, that reports a paper that changed and prescribes
-    a fix that cannot work — no bundle hashes to a missing value, so the
+    a fix that cannot work — no paper hashes to a missing value, so the
     operator re-points `--paper` at the original directory and gets the same
     refusal, with nothing naming the real boundary.
     """
@@ -152,11 +159,11 @@ class TestAnAxisTheSessionNeverRecorded:
         return session_dir
 
     @pytest.mark.parametrize("axes, named, verb", [
-        (["tables_fp"], "no tables_fp,", "that axis was not written"),
-        (["tables_fp", "supplements_fp"],
-         "no tables_fp and supplements_fp,", "those axes were not written"),
-        (["text_fp", "tables_fp", "supplements_fp"],
-         "no text_fp, tables_fp and supplements_fp,",
+        (["sidecar_fp"], "no sidecar_fp,", "that axis was not written"),
+        (["sidecar_fp", "supplements_fp"],
+         "no sidecar_fp and supplements_fp,", "those axes were not written"),
+        (["text_fp", "sidecar_fp", "supplements_fp"],
+         "no text_fp, sidecar_fp and supplements_fp,",
          "those axes were not written"),
     ])
     def test_the_axes_are_named_in_a_sentence(
@@ -174,7 +181,7 @@ class TestAnAxisTheSessionNeverRecorded:
         assert verb in message
 
     @pytest.mark.parametrize("axes", [
-        ["tables_fp"], ["supplements_fp"], ["tables_fp", "supplements_fp"]])
+        ["sidecar_fp"], ["supplements_fp"], ["sidecar_fp", "supplements_fp"]])
     def test_it_is_named_as_unsettled_rather_than_moved(
             self, config_dir, paper, tmp_path, axes):
         out = tmp_path / "runs"
@@ -185,19 +192,19 @@ class TestAnAxisTheSessionNeverRecorded:
             orch.resume_session(session_dir)
         message = str(caught.value)
         # The paper did not change, and the message does not say it did.
-        assert "the paper bundle changed" not in message
+        assert "the paper changed" not in message
         assert "records no" in message
         for axis in axes:
             assert axis in message
         # Nor does it prescribe the fix that cannot work.
-        assert "Point --paper at the original bundle" not in message
+        assert "Point --paper at the original package" not in message
 
     def test_a_paper_that_really_moved_is_named_too(
-            self, config_dir, paper, tmp_path):
+            self, config_dir, paper, tmp_path, edit_article):
         """Both facts, and the remedy that can actually work.
 
         An unrecorded axis does not mask a real change — the moved axis is
-        named — but it decides the remedy, because no bundle clears a missing
+        named — but it decides the remedy, because no paper clears a missing
         value. Prescribing `--paper` here sends the operator round a loop:
         they re-point at the original directory and get this refusal again,
         with nothing naming the real boundary.
@@ -205,9 +212,7 @@ class TestAnAxisTheSessionNeverRecorded:
         out = tmp_path / "runs"
         session_dir = self._paused_without(
             config_dir, paper, out, ["supplements_fp"])
-        text = paper / "text.md"
-        text.write_text(text.read_text(encoding="utf-8") + "\n\nAdded.\n",
-                        encoding="utf-8")
+        edit_article(paper, ARTICLE_WORDS, "Prospective cohort study using")
 
         orch = _orch(config_dir, paper, out)
         with pytest.raises(ResumeRefused) as caught:
@@ -215,73 +220,39 @@ class TestAnAxisTheSessionNeverRecorded:
         message = str(caught.value)
         assert "records no supplements_fp" in message
         assert "text_fp moved" in message
-        assert "Point --paper at the original bundle" not in message
+        assert "Point --paper at the original package" not in message
         assert "Start a fresh session" in message
         # And it does not claim the recorded axes all match, because one did
         # not.
         assert "does record all match" not in message
 
 
-class TestTheTwoNewestAxesAreCompared:
-    """A re-transcribed cell and an edited supplement each refuse a resume.
-
-    Both were asserted only as membership of the `BUNDLE_AXES` tuple — the
-    constant, not the comparison — so excluding them from the comparison
-    itself passed the whole suite. Both are shown to the model, which is why
-    they are axes at all: the conversation being replayed was read against
-    them.
-    """
+class TestSupplementsAreCompared:
+    """An edited supplement refuses a resume, naming its own axis."""
 
     @pytest.fixture
-    def supplemented_paper(self, tmp_path, bundle_supplemented_dir):
-        dst = tmp_path / "supplemented"
-        shutil.copytree(bundle_supplemented_dir, dst)
-        return dst
-
-    def test_a_re_transcribed_cell_refuses(
-            self, config_dir, supplemented_paper, tmp_path):
-        out = tmp_path / "runs"
-        session_dir = _paused(config_dir, supplemented_paper, out)
-
-        path = supplemented_paper / "tables" / "table_01.html"
-        path.write_text(
-            path.read_text(encoding="utf-8").replace(
-                "<td>5.8 (4.1-7.6)</td>", "<td>5.9 (4.1-7.6)</td>"),
-            encoding="utf-8")
-
-        orch = _orch(config_dir, supplemented_paper, out)
-        with pytest.raises(ResumeRefused) as caught:
-            orch.resume_session(session_dir)
-        message = str(caught.value)
-        assert "the paper bundle changed" in message
-        assert "tables_fp" in message
-        # And it names that axis alone: the article's text and crops did not
-        # move, so a reader is pointed at one file.
-        assert "text_fp" not in message
-        assert "figures_fp" not in message
+    def supplemented_paper(self, tmp_path, paper_supplemented_dir,
+                           copy_package):
+        return copy_package(paper_supplemented_dir, tmp_path)
 
     def test_an_edited_supplement_refuses(
-            self, config_dir, supplemented_paper, tmp_path):
-        import json
-
+            self, config_dir, supplemented_paper, tmp_path, edit_article):
         out = tmp_path / "runs"
         session_dir = _paused(config_dir, supplemented_paper, out)
 
-        path = supplemented_paper / "supplements.json"
-        declared = json.loads(path.read_text(encoding="utf-8"))
-        declared["supplements"][0]["exhibits"][0]["caption"] = (
-            "Table S1. MEAN turnaround time by shift")
-        path.write_text(json.dumps(declared), encoding="utf-8")
+        edit_article(supplemented_paper, "Turnaround is given per shift",
+                     "Turnaround is reported per shift",
+                     document="supplements/supplement-1/supplement-1.xml")
 
         orch = _orch(config_dir, supplemented_paper, out)
         with pytest.raises(ResumeRefused) as caught:
             orch.resume_session(session_dir)
         message = str(caught.value)
-        assert "the paper bundle changed" in message
+        assert "the paper changed" in message
         assert "supplements_fp" in message
         assert "text_fp" not in message
 
-    def test_an_untouched_supplemented_bundle_resumes(
+    def test_an_untouched_supplemented_paper_resumes(
             self, config_dir, supplemented_paper, tmp_path):
         out = tmp_path / "runs"
         session_dir = _paused(config_dir, supplemented_paper, out)
@@ -302,7 +273,7 @@ def test_a_session_never_exists_without_its_paper_axes(
     """
     import json
 
-    from meltiro.fingerprint import bundle_fingerprint
+    from meltiro.fingerprint import paper_fingerprint
 
     out = tmp_path / "runs"
     orch = _orch(config_dir, paper, out)
@@ -310,6 +281,6 @@ def test_a_session_never_exists_without_its_paper_axes(
     meta = json.loads(
         Session.meta_path_for(orch.session.session_dir).read_text(
             encoding="utf-8"))
-    expected = bundle_fingerprint(load_bundle(paper))
+    expected = paper_fingerprint(load_paper(paper))
     for axis, value in expected.items():
         assert meta[axis] == value, axis

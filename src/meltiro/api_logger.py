@@ -14,14 +14,14 @@ run that made no calls. Every other diagnostic, the event log included, is
 kept at every level (see `meltiro.diagnostics`).
 
 The ONLY redaction is for inbound image content blocks: the model's
-input messages contain base64-encoded PNG bytes (large, and identical
-to the paper bundle's cropped figures). To avoid duplicating image bytes
+input messages contain base64-encoded image bytes (large, and identical
+to the paper's pictures). To avoid duplicating image bytes
 per call, those blocks are replaced with an
 `image_ref` carrying `media_type`, `sha256`, and `byte_length`. Those
 digests and the per-session `image_hashes` are taken of one thing — the
-crop's bytes as the bundle read them — so a stub in this file and the
+picture's bytes as the paper read them — so a stub in this file and the
 session's record of what the roles were sent name the same image, and a
-reader can follow a call's attachment back to the labelled crop.
+reader can follow a call's attachment back to the named picture.
 Which block shapes carry image bytes on which wire is direktoro's knowledge,
 so the redactors are imported from there; what this module owns is the entry
 envelope, the file, and the lock around it.

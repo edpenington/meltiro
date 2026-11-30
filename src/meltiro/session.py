@@ -66,26 +66,16 @@ from meltiro.errors import ResumeRefused, SessionError
 from meltiro.extraction_record import ExtractionRecord
 from meltiro.field_history import build_field_history
 from meltiro.fingerprint import (
-    bundle_fingerprint, figure_hashes, run_fingerprint)
+    figure_hashes, paper_fingerprint, run_fingerprint)
 from meltiro.run_log import (
     alteksto_version, current_engine_fp, direktoro_version, git_state)
 from meltiro.statuses import TERMINAL_STATUSES
 
 
 # The paper's own axes, as `Session.create` records them and
-# `Session.resume` re-reads them. The composite `bundle_fp` is deliberately not
-# among them: it is a digest OF these five, so comparing it would refuse a
-# changed paper without being able to say which part of it changed, and
-# comparing both would report the same drift twice.
-#
-# `tables_fp` and `supplements_fp` are axes for the reason the others are:
-# both are shown to the model, so re-transcribing a cell or editing a
-# supplement's prose between a pause and a resume changes what the run was
-# reading as surely as re-cropping an exhibit does. A supplement is a document
-# the run quotes from in its `notes` and cites exhibits out of, so it is on
-# this list for the same reason `text_fp` is.
-BUNDLE_AXES = ("text_fp", "figures_fp", "manifest_fp", "tables_fp",
-               "supplements_fp")
+# `Session.resume` re-reads them. The composite `paper_fp` is not among them:
+# it is a digest of these, and comparing it could not say which part moved.
+PAPER_AXES = ("text_fp", "figures_fp", "sidecar_fp", "supplements_fp")
 
 
 def _engine_label(meltiro_v, direktoro_v):
@@ -300,10 +290,9 @@ class Session:
     def log_api_call(self, call_type, request_kwargs, response, **extra):
         """Capture one API call verbatim. Image bytes in request messages
         are redacted to {image_ref, sha256, byte_length} stubs; the
-        canonical bytes live in the paper bundle's figures, and the session
-        records a digest of each crop the run attached (see
-        capture_image_hashes). Both digests are taken of the bytes the bundle
-        read once, so a stub here names the crop that record names.
+        canonical bytes live in the paper package, and the session records a
+        digest of each picture the run attached (see capture_image_hashes).
+        Both digests are taken of the bytes the paper read once.
 
         The wire log is the one artefact only `--diagnostics full` keeps. At
         the lower levels this returns without writing, so `api_calls.jsonl`
@@ -337,21 +326,11 @@ class Session:
         self._api_writer.write(entry)
 
     def capture_image_hashes(self, attached):
-        """At session start, sha256 every crop the run ATTACHED. `attached` is
-        `{label: png_bytes}` — the bytes already in the message. Stored in
-        meta as `image_hashes: {label: {sha256, byte_length}}`.
-
-        This is the record of WHICH IMAGES THE ROLES WERE SENT. The bytes come
-        from the bundle's one read of each crop, and so do the messages and
-        `figures_fp`, so a reader of a finished run has one statement about
-        each crop rather than several taken at different moments. It is what
-        lets a report name the exact image a cited exhibit was, after the
-        directory it came out of has moved on.
-
-        Through `fingerprint.figure_hashes`, the recipe `bundle_fingerprint`
-        digests the same bytes with, so the per-crop digests a run reports and
-        the digests its axes carry are the same numbers.
-        """
+        """At session start, sha256 every picture the run ATTACHED.
+        `attached` is `{name: bytes}`, the bytes already in the message.
+        Stored in meta as `image_hashes: {name: {sha256, byte_length}}`: the
+        record of which images the roles were sent, by the recipe
+        `paper_fingerprint` uses."""
         self.meta["image_hashes"] = figure_hashes(attached)
         self.write_meta()
 
@@ -382,10 +361,9 @@ class Session:
         - `tool_definitions.json`: the tool schema as sent
         - `system_prompt.txt`: the rendered EXTRACTOR system message text
         - `user_prompt.txt`: the rendered user-message text portion — the
-          paper text; each attached exhibit under its label, its caption,
-          its printed footnote and its content as text where the bundle
-          carries them, or the statement that none accompany the study; and
-          each supplement in its own section
+          paper text; each attached picture under its name and caption, or
+          the statement that none accompany the study; and each supplement
+          in its own section
         - `review_system_prompt.txt`: the rendered reviewer system message,
           absent when the reviewer stage is off
         - `checker_system_prompt.txt`: the rendered checker system message,
@@ -393,14 +371,11 @@ class Session:
         - `checker_user_scaffold.txt`: the per-field scaffold every check of
           this run was rendered from, slot tokens and all, absent when the
           checker is off
-        - `image_labels.json`: the exhibits attached, in the order the
-          message attached them, each as `{"label", "document", "caption",
-          "notes", "transcribed"}` — the label an `<img>` citation names, the
-          document it came out of (null for the article's own, a supplement's
-          name otherwise), the caption the paper prints beside the crop and
-          the footnote it prints under it (each null where the manifest
-          declared none), and whether the exhibit's content rode with the crop
-          as text
+        - `image_labels.json`: the pictures attached, in the order the
+          message attached them, each as `{"label", "document", "caption"}` —
+          the name an `<img>` citation gives, the document it came out of
+          (null for the article, a supplement's name otherwise), and the
+          printed label and caption it was introduced by
 
         All three prompts render deterministically from the config bundle,
         the template, and the role's model, so all three are captured HERE,
@@ -443,9 +418,8 @@ class Session:
         # actually sent. None when not installed
         # (see run_log.direktoro_version).
         direktoro_ver = direktoro_version()
-        # And what admitted the input: alteksto decides whether the directory
-        # this run was handed is a bundle, and which of its files are crops.
-        # It moves no fingerprint (see run_log.alteksto_version).
+        # And what read the input: alteksto validates the package and renders
+        # the text every role is shown (see run_log.alteksto_version).
         alteksto_ver = alteksto_version()
 
         meta = {
@@ -549,7 +523,7 @@ class Session:
             "initial_check_recorded": False,
             # Non-fatal degradations recorded during the run (e.g. the
             # checker falling back to minimal identity context, or a
-            # manifest-summary vs extracted-summary mismatch). Empty by
+            # abstract vs extracted-summary mismatch). Empty by
             # default; appended to via `add_warning`.
             "warnings": [],
             # The bounds the orchestrator ACTUALLY honoured, recorded with the
@@ -585,8 +559,8 @@ class Session:
             "structure": structure or {},
             # The PAPER's axes, in with the first write. A session that
             # existed without them would be `in_progress` describing no
-            # input, and a kill in that gap would leave one no bundle can
-            # resume, since no bundle hashes to a value never written.
+            # input, and a kill in that gap would leave one no paper can
+            # resume, since no paper hashes to a value never written.
             **(paper_axes or {}),
             # The operator's decoding block per role, verbatim, as the config
             # bundle wrote it; a role that wrote none is absent. Its
@@ -649,10 +623,10 @@ class Session:
     @classmethod
     def resume(cls, session_dir, *, expected_config_fp=None,
                expected_checker_fp=None, expected_review_fp=None,
-               expected_bundle=None):
+               expected_paper=None):
         """Resume an in-progress session. Refuses on status mismatch, on drift
         in ANY supplied stage fingerprint (config_fp / checker_fp / review_fp),
-        and on a changed PAPER (`expected_bundle`).
+        and on a changed PAPER (`expected_paper`).
 
         Each expected_* argument is checked only when supplied (non-None), so
         callers that care about a subset can pass just those. The orchestrator
@@ -660,14 +634,12 @@ class Session:
         or a changed paper — blocks the resume rather than silently continuing
         under new inputs.
 
-        `expected_bundle` is the `PaperBundle` this resume was handed, and it
-        is checked against the five axes `create` recorded with the
-        session's first write, through the same `bundle_fingerprint`
-        recipe. The
+        `expected_paper` is the `Paper` this resume was handed, checked
+        against the axes `create` recorded, through `paper_fingerprint`. The
         stage fingerprints cannot stand in for it: the paper is folded into
-        none of them by design (the config axes say what was asked, the bundle
-        axes say what it was asked of), so an edited `text.md`, a re-cropped
-        figure or a rewritten manifest moves nothing they cover. A resumed
+        none of them by design, so a changed package, or the same package
+        rendered differently by a new alteksto, moves nothing they cover. A
+        resumed
         session replays a conversation whose earlier turns quoted the OLD text
         and whose evidence was verified against it, so continuing under new
         material would produce one extraction citing two different papers.
@@ -731,21 +703,21 @@ class Session:
                     f"{meta.get(key)}, current config is {expected}. Refusing "
                     f"to resume; start a fresh session. {_drift_axis(meta)}"
                 )
-        if expected_bundle is not None:
-            current = bundle_fingerprint(expected_bundle)
+        if expected_paper is not None:
+            current = paper_fingerprint(expected_paper)
             # An axis the session never recorded is UNDETERMINED, not moved.
             # A record carrying no value for an axis has nothing to compare,
             # and reading the absent key as a mismatch would report
             # a paper that changed and prescribe a fix that cannot work —
-            # no bundle hashes to None, so re-pointing `--paper` at the
+            # no paper hashes to None, so re-pointing `--paper` at the
             # original directory returns the same refusal. The engine axis is
             # read the same way (see `_drift_axis`).
-            unrecorded = [axis for axis in BUNDLE_AXES
+            unrecorded = [axis for axis in PAPER_AXES
                           if meta.get(axis) is None]
-            moved = [axis for axis in BUNDLE_AXES
+            moved = [axis for axis in PAPER_AXES
                      if meta.get(axis) is not None
                      and meta.get(axis) != current[axis]]
-            # Unrecorded axes decide the REMEDY, because no bundle can clear
+            # Unrecorded axes decide the REMEDY, because no paper can clear
             # them: re-pointing `--paper` at the original directory returns
             # this same refusal. So where any axis is unrecorded the message
             # says so and sends the operator to a fresh session, naming any
@@ -760,7 +732,7 @@ class Session:
                         " Separately, "
                         + "; ".join(
                             f"{axis} moved (session started with "
-                            f"{meta.get(axis)}, the bundle now supplied is "
+                            f"{meta.get(axis)}, the paper now supplied is "
                             f"{current[axis]})" for axis in moved)
                         + ".")
                 raise ResumeRefused(
@@ -771,23 +743,23 @@ class Session:
                     + (" The axes it does record all match." if not moved
                        else "")
                     + also
-                    + f" Re-pointing --paper at the original bundle will not "
-                    f"clear this, because no bundle hashes to a missing "
-                    f"value. Start a fresh session against the bundle you "
+                    + f" Re-pointing --paper at the original package will not "
+                    f"clear this, because no paper hashes to a missing "
+                    f"value. Start a fresh session against the package you "
                     f"mean to extract, under this engine."
                 )
             if moved:
                 detail = "; ".join(
                     f"{axis}: session started with {meta.get(axis)}, the "
-                    f"bundle now supplied is {current[axis]}"
+                    f"paper now supplied is {current[axis]}"
                     for axis in moved)
                 raise ResumeRefused(
-                    f"the paper bundle changed ({detail}). Refusing to "
+                    f"the paper changed ({detail}). Refusing to "
                     f"resume: the conversation being replayed was built from "
                     f"the material this session started with — its text, "
-                    f"crops, manifest, transcriptions and supplements — and "
+                    f"pictures, package record and supplements — and "
                     f"its recorded evidence was verified against it. Point "
-                    f"--paper at the original bundle, or start a fresh "
+                    f"--paper at the original package, or start a fresh "
                     f"session against the new one."
                 )
         s = cls(session_dir, meta)

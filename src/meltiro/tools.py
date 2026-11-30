@@ -80,7 +80,7 @@ from meltiro.extraction_record import (
     ROLE_REVIEW,
     ROLES,
 )
-from meltiro.bundle import normalise_label
+from meltiro.paper import normalise_label
 from meltiro.template import iter_fields, required_field_names
 
 from meltiro.validators import (
@@ -213,7 +213,7 @@ def _record_id_examples(ent):
 # the LLM tool schema and is validated per its scope (the checker fans out over
 # every study and record field, quality-assessment ones included).
 # The one value the pipeline owns, the study id, is not a template field at
-# all: the engine reads it from the bundle manifest and records it in the run's
+# all: the engine reads it from the package id and records it in the run's
 # output metadata (run.json `study_id`), never as a per-record extracted field.
 
 
@@ -390,8 +390,8 @@ def _envelope_property_schema(field):
 
         <q>verbatim paper text</q>: copied character-for-character from
         the paper; verbatim-checked.
-        <img>label</img>: figure/table reference
-        by cropped-image filename stem (e.g. <img>table_03</img>).
+        <img>name</img>: reference to an attached picture of a figure
+        or table, by its exhibit name (e.g. <img>tab3</img>).
         Anything outside tags is free-text reasoning / synthesis.
 
     Multiple <q> and <img> blocks may appear in any order, intermixed

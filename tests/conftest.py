@@ -161,30 +161,18 @@ CHECKER_PARTIALS_DIR = CONFIG_DIR / "prompts" / "partials"
 TEMPLATE_PATH = CONFIG_DIR / "extraction_template.yaml"
 REFERENCE_DIR = CONFIG_DIR / "reference"
 
-# Synthetic paper bundle used by bundle + CLI tests. Entirely invented
-# content (see its text.md / manifest.json); no real paper is bundled.
-BUNDLE_MINIMAL_DIR = Path(__file__).resolve().parent / "fixtures" / \
-    "bundle_minimal"
-
-# Two paper bundles built to exercise the input-handling code against text
-# that behaves like a real paper: unicode the engine did not choose, markdown
-# tables whose headers carry meaning the cells do not, and a figure. Both are
-# invented, like every other fixture here, and are built to a measured
-# specification -- line-length distribution and median snap distance included,
-# because quote_context's window bound is justified against them.
-_FIXTURES = Path(__file__).resolve().parent / "fixtures"
-BUNDLE_TABLES_DIR = _FIXTURES / "bundle_tables"    # tables + one figure
-BUNDLE_UNICODE_DIR = _FIXTURES / "bundle_unicode"  # unicode-heavy, no figures
-# The only fixture shaped the way the format actually specifies an exhibit:
-# a sentinel where the table sits in text.md, the content in tables/ beside
-# the crop. Its transcription carries the shapes a pipe table cannot — a
-# header spanning columns, a stub spanning rows, and cells the source leaves
-# empty.
-BUNDLE_TRANSCRIBED_DIR = _FIXTURES / "bundle_transcribed"
-# The transcribed fixture plus one supplement, which carries its own prose,
-# its own crop and its own transcription, and whose exhibit labels are
-# prefixed with its name the way the format's convention keeps them apart.
-BUNDLE_SUPPLEMENTED_DIR = _FIXTURES / "bundle_supplemented"
+# Synthetic paper packages, every word and number invented. Each validates
+# against alteksto's format; none is a real paper.
+_PACKAGES = Path(__file__).resolve().parent / "fixtures" / "packages"
+# One table, carried as data and as a picture.
+PAPER_MINIMAL_DIR = _PACKAGES / "demo-001"
+# Four tables carried as data only, and one figure.
+PAPER_TABLES_DIR = _PACKAGES / "syn-flexural"
+# Unicode-heavy prose and two data-only tables; no pictures.
+PAPER_UNICODE_DIR = _PACKAGES / "syn-degradation"
+# A table with spanning headers (data and picture), one converted supplement
+# with its own table, and one supplement that was not converted.
+PAPER_SUPPLEMENTED_DIR = _PACKAGES / "syn-supplemented"
 
 
 @pytest.fixture
@@ -193,28 +181,23 @@ def config_dir():
 
 
 @pytest.fixture
-def bundle_minimal_dir():
-    return BUNDLE_MINIMAL_DIR
+def paper_minimal_dir():
+    return PAPER_MINIMAL_DIR
 
 
 @pytest.fixture
-def bundle_tables_dir():
-    return BUNDLE_TABLES_DIR
+def paper_tables_dir():
+    return PAPER_TABLES_DIR
 
 
 @pytest.fixture
-def bundle_unicode_dir():
-    return BUNDLE_UNICODE_DIR
+def paper_unicode_dir():
+    return PAPER_UNICODE_DIR
 
 
 @pytest.fixture
-def bundle_transcribed_dir():
-    return BUNDLE_TRANSCRIBED_DIR
-
-
-@pytest.fixture
-def bundle_supplemented_dir():
-    return BUNDLE_SUPPLEMENTED_DIR
+def paper_supplemented_dir():
+    return PAPER_SUPPLEMENTED_DIR
 
 
 @pytest.fixture
@@ -244,8 +227,7 @@ def checker_partials_dir():
 
 
 def _rendered_user_message(study_id, paper_text, image_labels,
-                          image_captions=None, image_notes=None,
-                          image_tables=None, supplements=None):
+                          image_captions=None, supplements=None):
     """The text view of the extractor's opening message, built the way a run
     builds it: assemble the message, then project it.
 
@@ -262,8 +244,7 @@ def _rendered_user_message(study_id, paper_text, image_labels,
 
     figures = [(label, b"png-bytes") for label in image_labels]
     blocks = build_initial_user_blocks(
-        study_id, paper_text, figures, image_captions, image_notes,
-        image_tables, supplements)
+        study_id, paper_text, figures, image_captions, supplements)
     return render_message_text(
         blocks, message_figure_labels(figures, supplements))
 
@@ -303,33 +284,133 @@ def attached_crops():
     return _attached_crops
 
 
-@pytest.fixture
-def mixed_case_paper(tmp_path):
-    """A bundle whose one exhibit's label is `Table_01`.
+# ---------------------------------------------------------------------------
+# Writable and synthetic packages
+# ---------------------------------------------------------------------------
+# A package's directory is named by its id, so a copy keeps the name.
 
-    The format admits it: a label is the crop's filename stem, and mixed case
-    is a stem like any other. Every consumer here resolves a citation
-    normalised (`bundle.normalise_label`), so the case decides only how each
-    record SPELLS the label — and two records that spell it differently no
-    longer join, while a lookup that compares labels as written stops
-    resolving a citation a model wrote in the case it read.
-
-    A different bundle from `test_prompt_builder._mixed_case_bundle`, which
-    builds TWO crops whose attachment order and normalised order disagree.
-    This one has a single exhibit, so nothing about order can stand in for
-    the spelling.
-    """
-    import json
+def _copy_package(src, parent):
     import shutil
 
-    paper = tmp_path / "mixed-case"
-    shutil.copytree(BUNDLE_MINIMAL_DIR, paper)
-    crop = paper / "figures" / "table_01.png"
-    crop.rename(crop.with_name("Table_01.png"))
+    dst = Path(parent) / Path(src).name
+    shutil.copytree(src, dst)
+    return dst
 
-    manifest_path = paper / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for exhibit in manifest["exhibits"]:
-        exhibit["label"] = "Table_01"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return paper
+
+def _edit_article(package_dir, old, new, document="article.xml"):
+    """Replace `old` with `new` once in a package's article (or a supplement
+    document, by its path relative to the package). The result must stay
+    valid, so `old` should be plain text inside an element."""
+    path = Path(package_dir) / document
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1, f"{old!r} is not in {document} exactly once"
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def _edit_sidecar(package_dir, edit):
+    """Apply `edit(sidecar_dict)` to a package's package.json."""
+    import json
+
+    path = Path(package_dir) / "package.json"
+    sidecar = json.loads(path.read_text(encoding="utf-8"))
+    edit(sidecar)
+    path.write_text(json.dumps(sidecar, indent=1), encoding="utf-8")
+
+
+# A 1x1 PNG.
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+
+
+def _make_package(parent, pid="syn-made", *, body, title="A made-up study",
+                  doi="10.0000/made.1", abstract="An invented abstract.",
+                  files=None, supplements=()):
+    """A minimal valid package built from a JATS `body` string. `files` maps
+    file name -> bytes beside the article. Each supplement is a dict with
+    `converts` (file name), `title`, and either `body` (converted) or
+    `reason` (not converted); the article must reference each `converts`
+    file in a <supplementary-material> itself."""
+    import hashlib
+    import json
+
+    from lxml import etree
+
+    from alteksto import __version__
+    from alteksto.format import jats, package
+
+    def document(xml):
+        root = etree.fromstring(xml.encode())
+        root.insert(0, jats.processing_meta(jats.table_model(root)))
+        return jats.canonical(root.getroottree())
+
+    ns = ('xmlns:xlink="http://www.w3.org/1999/xlink" '
+          'xmlns:mml="http://www.w3.org/1998/Math/MathML"')
+    abstract_xml = f"<abstract><p>{abstract}</p></abstract>" if abstract else ""
+    article = (
+        f'<article {ns} article-type="research-article" dtd-version="1.4">'
+        f'<front><article-meta><article-id pub-id-type="doi">{doi}'
+        f'</article-id><title-group><article-title>{title}</article-title>'
+        f'</title-group>{abstract_xml}</article-meta></front>'
+        f'<body>{body}</body></article>')
+    d = Path(parent) / pid
+    d.mkdir(parents=True)
+    (d / "article.xml").write_bytes(document(article))
+    for name, data in (files or {}).items():
+        (d / name).write_bytes(data)
+    declared = []
+    for number, s in enumerate(supplements, 1):
+        source = s.get("source_bytes", b"synthetic supplement")
+        (d / s["converts"]).write_bytes(source)
+        entry = {"converts": s["converts"], "title": s.get("title"),
+                 "source_sha256": hashlib.sha256(source).hexdigest()}
+        if "body" in s:
+            sub = d / "supplements" / f"supplement-{number}"
+            sub.mkdir(parents=True)
+            (sub / f"supplement-{number}.xml").write_bytes(document(
+                f'<article {ns} article-type="supplementary-material" '
+                f'dtd-version="1.4"><front><article-meta/></front>'
+                f'<body>{s["body"]}</body></article>'))
+            for name, data in (s.get("files") or {}).items():
+                (sub / name).write_bytes(data)
+            entry.update(converted=True,
+                         file=f"supplements/supplement-{number}/"
+                              f"supplement-{number}.xml")
+        else:
+            entry.update(converted=False, reason=s.get("reason", "data"))
+        declared.append({k: v for k, v in entry.items() if v is not None})
+    sidecar = {
+        "id": pid, "profile": "alteksto/1", "alteksto": __version__,
+        "generated": "2026-11-30",
+        "identity": {"given": {}, "resolved": {"doi": doi},
+                     "matched": [], "unchecked": []},
+        "source": {"xml": {"provider": "local",
+                           "schema": "jats-archiving-1.4",
+                           "sha256": "0" * 64}},
+        "checks": [], "supplements": declared,
+    }
+    (d / "package.json").write_text(json.dumps(sidecar, indent=1))
+    package.validate(d)
+    return d
+
+
+@pytest.fixture
+def copy_package():
+    """`copy_package(src, parent)` -> a writable copy of a package."""
+    return _copy_package
+
+
+@pytest.fixture
+def edit_article():
+    return _edit_article
+
+
+@pytest.fixture
+def edit_sidecar():
+    return _edit_sidecar
+
+
+@pytest.fixture
+def make_package():
+    """`make_package(parent, pid, body=..., ...)` -> a synthetic package."""
+    return _make_package

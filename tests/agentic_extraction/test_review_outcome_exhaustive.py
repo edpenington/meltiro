@@ -37,7 +37,7 @@ import inspect
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
@@ -115,7 +115,7 @@ UNKNOWN_EXTRACTOR_OUTCOMES = [
 
 def _orch(config_dir, bundle_dir, out_dir, *, final_review=True):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model=EXTRACTOR,
@@ -187,7 +187,7 @@ def _returned_outcomes(func, *, tuple_first=False):
 
 @pytest.mark.parametrize("outcome", UNKNOWN_REVIEW_OUTCOMES)
 def test_an_unknown_review_outcome_never_finalises_complete(
-        outcome, config_dir, bundle_minimal_dir, tmp_path):
+        outcome, config_dir, paper_minimal_dir, tmp_path):
     """The single most important property in the pipeline.
 
     With the reviewer on, an outcome the mapping does not recognise means
@@ -196,7 +196,7 @@ def test_an_unknown_review_outcome_never_finalises_complete(
     artefact to show for it.
     """
     out = tmp_path / "runs"
-    orch = _prepared(config_dir, bundle_minimal_dir, out,
+    orch = _prepared(config_dir, paper_minimal_dir, out,
                      review_outcome=outcome)
 
     status = orch.run()
@@ -212,7 +212,7 @@ def test_an_unknown_review_outcome_never_finalises_complete(
 
 @pytest.mark.parametrize("outcome", UNKNOWN_EXTRACTOR_OUTCOMES)
 def test_an_unknown_extractor_outcome_never_finalises_complete(
-        outcome, config_dir, bundle_minimal_dir, tmp_path):
+        outcome, config_dir, paper_minimal_dir, tmp_path):
     """The same hole on the extractor side.
 
     `_finalise_loop_stop` answers None for `mark_complete_validated` BY
@@ -224,7 +224,7 @@ def test_an_unknown_extractor_outcome_never_finalises_complete(
     is the extractor mapping alone deciding.
     """
     out = tmp_path / "runs"
-    orch = _prepared(config_dir, bundle_minimal_dir, out,
+    orch = _prepared(config_dir, paper_minimal_dir, out,
                      extractor_outcome=outcome, final_review=False)
 
     status = orch.run()
@@ -237,7 +237,7 @@ def test_an_unknown_extractor_outcome_never_finalises_complete(
 
 
 def test_an_unknown_extractor_outcome_is_refused_before_the_review_runs(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """An unmapped extractor outcome must not buy itself a review.
 
     Running the reviewer on an extraction the extractor never signed off on
@@ -246,7 +246,7 @@ def test_an_unknown_extractor_outcome_is_refused_before_the_review_runs(
     """
     out = tmp_path / "runs"
     reviewed = []
-    orch = _prepared(config_dir, bundle_minimal_dir, out,
+    orch = _prepared(config_dir, paper_minimal_dir, out,
                      extractor_outcome="mark_complete_confirmed",
                      final_review=True)
 
@@ -262,7 +262,7 @@ def test_an_unknown_extractor_outcome_is_refused_before_the_review_runs(
 
 @pytest.mark.parametrize("status", ["review_ok", "reviewed", "complete"])
 def test_an_unknown_review_STATUS_never_finalises_complete(
-        status, config_dir, bundle_minimal_dir, tmp_path):
+        status, config_dir, paper_minimal_dir, tmp_path):
     """The second guard, at the seam where `complete` is actually decided.
 
     There are two vocabularies here, not one: `_review_loop` returns outcomes,
@@ -272,7 +272,7 @@ def test_an_unknown_review_STATUS_never_finalises_complete(
     `_final_review` and neither can drift into being decoration.
     """
     out = tmp_path / "runs"
-    orch = _prepared(config_dir, bundle_minimal_dir, out,
+    orch = _prepared(config_dir, paper_minimal_dir, out,
                      review_outcome="review_mark_complete")
     orch._final_review = lambda: status
 
@@ -290,7 +290,7 @@ def test_an_unknown_review_STATUS_never_finalises_complete(
     [(k, v[0], v[1]) for k, v in sorted(REVIEW_OUTCOMES.items())])
 def test_every_review_outcome_maps_to_its_documented_status(
         outcome, expected_status, expected_reason, config_dir,
-        bundle_minimal_dir, tmp_path):
+        paper_minimal_dir, tmp_path):
     """Renaming an outcome must fail HERE, loudly.
 
     Without this, a rename on one side of the mapping downgrades silently: the
@@ -302,7 +302,7 @@ def test_every_review_outcome_maps_to_its_documented_status(
     produce.
     """
     out = tmp_path / "runs"
-    orch = _prepared(config_dir, bundle_minimal_dir, out,
+    orch = _prepared(config_dir, paper_minimal_dir, out,
                      review_outcome=outcome)
 
     status = orch.run()
@@ -320,12 +320,12 @@ def test_every_review_outcome_maps_to_its_documented_status(
     [(k, v[0], v[1]) for k, v in sorted(EXTRACTOR_OUTCOMES.items())])
 def test_every_extractor_outcome_maps_to_its_documented_status(
         outcome, expected_status, expected_reason, config_dir,
-        bundle_minimal_dir, tmp_path):
+        paper_minimal_dir, tmp_path):
     """The same pinning for the extractor's vocabulary, with the reviewer off
     so the extractor mapping is what decides. `tool_cap_hit` is the one
     non-terminal outcome: it PAUSES, leaving the session resumable."""
     out = tmp_path / "runs"
-    orch = _prepared(config_dir, bundle_minimal_dir, out,
+    orch = _prepared(config_dir, paper_minimal_dir, out,
                      extractor_outcome=outcome, final_review=False)
 
     status = orch.run()
@@ -342,14 +342,14 @@ def test_every_extractor_outcome_maps_to_its_documented_status(
 
 
 def test_only_the_reviewers_confirmation_can_finalise_complete(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """Stated as one assertion over the whole vocabulary, real and invented:
     of every outcome string tested here, exactly `review_mark_complete`
     finalises `complete` when the reviewer is on."""
     out = tmp_path / "runs"
     completed = set()
     for outcome in list(REVIEW_OUTCOMES) + UNKNOWN_REVIEW_OUTCOMES:
-        orch = _prepared(config_dir, bundle_minimal_dir, out / outcome,
+        orch = _prepared(config_dir, paper_minimal_dir, out / outcome,
                          review_outcome=outcome)
         if orch.run() == "complete":
             completed.add(outcome)

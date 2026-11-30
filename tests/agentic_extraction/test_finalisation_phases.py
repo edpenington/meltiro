@@ -24,7 +24,7 @@ import sys
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import AgenticExtractionError
@@ -39,7 +39,7 @@ EXTRACTOR = "claude-opus-4-8"
 def _orch(config_dir, bundle_dir, out_dir, *, cap=50):
     """An extractor-only Orchestrator (checker and reviewer off)."""
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model=EXTRACTOR,
@@ -70,9 +70,9 @@ def _entries_for(out_dir, session_dir):
 # ---------------------------------------------------------------------------
 
 def test_transcript_failure_leaves_a_complete_run_complete(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -96,9 +96,9 @@ def test_transcript_failure_leaves_a_complete_run_complete(
 
 
 def test_transcript_failure_is_recorded_in_the_session_warnings(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -116,9 +116,9 @@ def test_transcript_failure_is_recorded_in_the_session_warnings(
 # ---------------------------------------------------------------------------
 
 def test_transcript_failure_on_a_pause_keeps_the_session_resumable(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop", lambda: "tool_cap_hit")
     _break_transcript(orch, monkeypatch)
@@ -134,7 +134,7 @@ def test_transcript_failure_on_a_pause_keeps_the_session_resumable(
     assert "transcript.md" in capsys.readouterr().err
 
     # The proof that resumability survived: the resume gate admits it.
-    orch2 = _orch(config_dir, bundle_minimal_dir, out)
+    orch2 = _orch(config_dir, paper_minimal_dir, out)
     orch2.resume_session(orch.session.session_dir)
     assert orch2.session.meta["status"] == "in_progress"
 
@@ -144,9 +144,9 @@ def test_transcript_failure_on_a_pause_keeps_the_session_resumable(
 # ---------------------------------------------------------------------------
 
 def test_a_persistent_render_fault_does_not_raise_out_of_run(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -175,9 +175,9 @@ def test_a_persistent_render_fault_does_not_raise_out_of_run(
 # ---------------------------------------------------------------------------
 
 def test_finalise_twice_writes_one_run_log_entry(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     assert orch._finalise("complete") == "complete"
@@ -193,11 +193,11 @@ def test_finalise_twice_writes_one_run_log_entry(
 
 
 def test_a_fault_after_finalisation_keeps_the_persisted_status(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     """The exact double-finalisation shape: something fails inside the try
     AFTER the status is persisted. The persisted status stands."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     real_finalise = orch._finalise
@@ -227,9 +227,9 @@ def test_a_fault_after_finalisation_keeps_the_persisted_status(
 # ---------------------------------------------------------------------------
 
 def test_a_failed_run_states_what_failed_on_stderr_and_in_the_record(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     message = "ANTHROPIC_API_KEY is not set for the extractor stage"
@@ -250,9 +250,9 @@ def test_a_failed_run_states_what_failed_on_stderr_and_in_the_record(
 
 
 def test_an_unexpected_crash_states_its_type_in_the_record(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     def _raise():
@@ -285,9 +285,9 @@ def _break_run_log(monkeypatch, *, message="run root is read-only"):
 
 
 def test_a_complete_run_stays_complete_when_the_ledger_cannot_be_written(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -311,10 +311,10 @@ def test_a_complete_run_stays_complete_when_the_ledger_cannot_be_written(
 
 
 def test_a_writable_ledger_leaves_no_unwritten_flag(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     """The other half of the flag's meaning: absent means it was written."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -328,13 +328,13 @@ def test_a_writable_ledger_leaves_no_unwritten_flag(
 
 
 def test_a_failed_run_still_finalises_error_when_the_ledger_cannot_be_written(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     """The error path is where an unguarded append hurt most: `_finalise` runs
     from inside run()'s except handler, so a raise there leaves run() with the
     LEDGER's fault in place of the one that ended the run — as a traceback out
     of a function whose contract is to return a status."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     message = "ANTHROPIC_API_KEY is not set for the extractor stage"
@@ -359,11 +359,11 @@ def test_a_failed_run_still_finalises_error_when_the_ledger_cannot_be_written(
 
 
 def test_an_unwritable_ledger_and_meta_together_do_not_raise(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     """One fault takes out both the ledger and meta — a read-only filesystem.
     The guard on the report is what keeps `_finalise` to its contract."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -394,7 +394,7 @@ def test_an_unwritable_ledger_and_meta_together_do_not_raise(
 
 
 def test_an_unwritable_ledger_and_a_dead_stderr_do_not_raise(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     """The other fault the report has to survive: a stream that raises on
     write.
 
@@ -402,7 +402,7 @@ def test_an_unwritable_ledger_and_a_dead_stderr_do_not_raise(
     its own account, and the run keeps the status it earned whether or not
     anyone is left to read about it."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     _break_run_log(monkeypatch)
 
@@ -427,14 +427,14 @@ def test_an_unwritable_ledger_and_a_dead_stderr_do_not_raise(
 
 
 def test_a_stale_reason_does_not_outlive_the_stop_that_wrote_it(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     """`_finalise` writes the reason keys before the status, so a fault in
     between leaves a session carrying the reason of a stop it never finished
     making. The finalisation that DOES land is run()'s `error`, which has no
     reason — and a run.json reading `error` beside `failure_reason:
     surrendered` describes two different runs."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     orch.extraction_record.abandon(  # the surrender the first stop was for
         "the paper reports no usable outcome")
@@ -459,9 +459,9 @@ def test_a_stale_reason_does_not_outlive_the_stop_that_wrote_it(
 
 
 def test_the_transcript_outcome_table_carries_the_error_message(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     message = "the extractor model refused the request"

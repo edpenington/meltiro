@@ -70,12 +70,12 @@ from meltiro.checker_prompts import (
     render_record_identity_context, render_study_identity_context,
     system_message_blocks as checker_sys_blocks,
 )
-from meltiro.bundle import normalise_label
+from meltiro.paper import normalise_label
 from meltiro.diagnostics import DEFAULT_DIAGNOSTICS, validate_diagnostics
 from meltiro.errors import AgenticExtractionError, truncation_report
 from meltiro.extraction_record import ROLE_REVIEW
 from meltiro.fingerprint import (
-    bundle_fingerprint,
+    paper_fingerprint,
     call_fingerprint as _call_fp,
     run_fingerprint as _run_fp)
 from meltiro.instrument import Instrument
@@ -213,7 +213,7 @@ class Orchestrator:
     _terminal_status = None
     _error_message = None
 
-    def __init__(self, config, bundle, out_dir, *,
+    def __init__(self, config, paper, out_dir, *,
                  extractor_model,
                  checker_config=None,
                  review_model,
@@ -234,13 +234,13 @@ class Orchestrator:
                  dry_run=False):
         # config: meltiro.config_bundle.ConfigBundle, the review-specific
         # schema, prompts, and reference lists.
-        # bundle: meltiro.bundle.PaperBundle, one paper's inputs.
+        # paper: meltiro.paper.Paper, one paper package as rendered.
         # out_dir: run root; session dirs land at
         #   {out_dir}/{study_id}/sessions/... and the run log at
         #   {out_dir}/run_log.json.
         self.config = config
-        self.bundle = bundle
-        self.study_id = bundle.study_id
+        self.paper = paper
+        self.study_id = paper.study_id
         self.out_dir = Path(out_dir)
 
         # Loaded from the config bundle so nothing is CWD-relative. Reference
@@ -349,76 +349,43 @@ class Orchestrator:
         # between them. Seeded from the event log on resume.
         self._turn_counter = 0
 
-        # Paper inputs derived once from the bundle. `figures` is the
-        # (label, png_bytes) list the prompt builders consume; image_labels
-        # is the normalised label set image-citation matching runs on.
-        self.paper_text = bundle.text
-        # The ARTICLE's crops, in label order, as the bundle read them. A
-        # supplement's are attached in its own section rather than here (see
-        # `self.supplements`), because the message has to say which document
-        # an exhibit came out of.
-        self.figures = list(bundle.figure_bytes.items())
-        # The maps below are the WHOLE bundle's, article and supplements
-        # together. A label is unique across a bundle by the format's own
-        # rule, so one flat map resolves any citation without ambiguity, and
-        # every consumer of them — the dispatcher validating `<img>`, the
-        # checker attaching the crop it names — asks only which file a label
-        # is, never which document it sits in. Grouping is the message's job
-        # and it is done there.
-        #
-        # Normalise exactly as the tool dispatcher does (strip + lower) so
-        # image-citation matching agrees on both sides.
-        self.image_labels = bundle.citable_labels()
-        # Exhibit captions, keyed the same normalised way. Paper input, like
-        # the labels: rides in the prompts, and in no fingerprint (prompt_hash
-        # and review_fp render an empty label list, so two papers under one
-        # config share a fingerprint).
+        # Paper inputs, derived once from the rendition. `paper_text` is what
+        # the extractor and reviewer read; `quote_text` (the article, then each
+        # supplement's text) is what a quote is checked against and what the
+        # checker's windows are cut from.
+        self.paper_text = paper.text
+        self.quote_text = paper.quote_text
+        # The article's pictures, in reading order. A supplement's are
+        # attached in its own section (see `self.supplements`).
+        self.figures = list(paper.figure_bytes.items())
+        # The maps below cover the article and every supplement, keyed by the
+        # normalised exhibit name: names are unique across a rendition, so one
+        # flat map resolves any citation.
+        self.image_labels = paper.citable_labels()
         self.image_captions = {
-            normalise_label(label): caption
-            for label, caption in bundle.all_exhibits().items()}
-        # The footnote each exhibit prints, where the bundle's declaration
-        # records one, on the same key. Paper input on the same terms as the
-        # captions, and carried separately because only some exhibits have
-        # one.
+            normalise_label(name): line
+            for name, line in paper.all_exhibits().items()}
+        # For the checker, which is shown a cited picture without the paper
+        # around it: the exhibit's footnotes and, for a table, its HTML.
         self.image_notes = {
-            normalise_label(label): note
-            for label, note in bundle.all_exhibit_notes().items()}
-        # The transcription each exhibit carries, where the bundle supplies
-        # one, keyed the same way. The text the bundle read, on the crops'
-        # terms: the message, the recorded prompt, the checker's copy, the
-        # loader's refusal and `tables_fp` are the same string read once, so
-        # the five are one statement about the paper rather than five readings
-        # of a directory that can move between them.
+            normalise_label(name): note
+            for name, note in paper.all_exhibit_notes().items()}
         self.image_tables = {
-            normalise_label(label): markup
-            for label, markup in bundle.all_table_text().items()
-        }
-        # Each crop's BYTES, on that same key: the map a role's citation is
-        # resolved through when the crop has to be attached again away from
-        # the opening message, which is the checker's whole case. The bytes
-        # the bundle read, so the image the checker is sent for a citation is
-        # the image the extractor was shown under that label rather than
-        # whatever the directory holds by the time the check runs. It is built
-        # from `all_figure_bytes()`, for the reason the three above are — a
-        # checker handed the article's map alone accepts a supplement's label
-        # as a citation, says the crop is attached, and attaches nothing,
-        # because the label set and the crop map disagreed about which
-        # document they covered.
+            normalise_label(name): markup
+            for name, markup in paper.all_table_html().items()}
         self.image_figures = {
-            normalise_label(label): png_bytes
-            for label, png_bytes in bundle.all_figure_bytes().items()}
-        # Each supplement as the message builders take one: its name, the
-        # title the paper prints for it, its prose where it printed any, and
-        # its own crops on the article's terms, from the same one read. Built
-        # once, in name order, so the sections a message carries and the
-        # sections a recorded prompt renders are the same list in the same
-        # order.
+            normalise_label(name): data
+            for name, data in paper.all_figure_bytes().items()}
+        # Each supplement as the message builders take one, in declared order.
         self.supplements = [
             {"name": supplement.name,
              "title": supplement.title,
+             "source": supplement.source,
+             "converted": supplement.converted,
+             "reason": supplement.reason,
              "text": supplement.text,
              "figures": list(supplement.figure_bytes.items())}
-            for supplement in bundle.supplements.values()
+            for supplement in paper.supplements.values()
         ]
 
         # Refuse a call the registry says cannot be made, in the constructor,
@@ -433,7 +400,7 @@ class Orchestrator:
         # It rides in the extractor's structure block (see
         # `fingerprint.structure_hash`); a run whose model lacks it is refused
         # by `_startup_capability_guard` before a session exists, so no
-        # message is ever built without the crops.
+        # message is ever built without the pictures.
         self.extractor_supports_images = model_supports_images(
             self.extractor_model)
 
@@ -489,7 +456,7 @@ class Orchestrator:
         # One-shot latches so each study-identity warning fires at most once
         # per segment: `_identity_degradation_warned` for the fall-back to
         # title + DOI, `_summary_mismatch_advised` for the stderr advisory
-        # when manifest and role:summary diverge. The run.json mismatch
+        # when the abstract and role:summary diverge. The run.json mismatch
         # warning is evaluated once at finalisation from persisted state, so
         # a resume resetting these does not affect it.
         self._identity_degradation_warned = False
@@ -761,7 +728,7 @@ class Orchestrator:
         tool_definitions = get_tool_definitions(self.template)
         # Built ONCE. The conversation starts from these blocks and the record
         # is their text view, so the message sent and the message recorded are
-        # one object's contents — and each crop is base64-encoded once.
+        # one object's contents — and each picture is base64-encoded once.
         self.initial_user_blocks, message_labels = self._extractor_message()
         rendered_user_prompt = render_message_text(
             self.initial_user_blocks, message_labels)
@@ -811,10 +778,10 @@ class Orchestrator:
                 "max_checks_per_field": self.max_checks_per_field,
             },
             structure=self._structure_dict(),
-            # The paper's own fingerprint, from the same bundle, written WITH
-            # the session rather than after it — and in no other fingerprint
-            # (see fingerprint.bundle_fingerprint).
-            paper_axes=bundle_fingerprint(self.bundle),
+            # The paper's own fingerprint, written WITH the session rather
+            # than after it, and in no other fingerprint
+            # (see fingerprint.paper_fingerprint).
+            paper_axes=paper_fingerprint(self.paper),
             decoding_specified=self.decoding_specified,
             diagnostics=self.diagnostics,
         )
@@ -823,17 +790,17 @@ class Orchestrator:
         self._warn_inert_decoding_params()
 
         # Extraction record + dispatcher. The dispatcher validates `<img>`
-        # citations against the label set of every crop the message attached,
+        # citations against the label set of every picture the message attached,
         # article and supplements alike.
         self.extraction_record = self.session.load_extraction_record()
         self.dispatcher = ToolDispatcher(
-            self.extraction_record, self.template, self.paper_text,
+            self.extraction_record, self.template, self.quote_text,
             ext_image_labels, reference_lists=self.reference_lists,
         )
 
-        # Per-image hashes let the transcript flag re-cropping drift after
-        # the run, so they cover every crop the message attached: a
-        # supplement's crop with no baseline here is a crop whose re-cropping
+        # Per-image hashes let the transcript flag replaced-picture drift after
+        # the run, so they cover every picture the message attached: a
+        # supplement's picture with no baseline here is a picture whose replacement
         # `supplements_fp` reports in aggregate and nothing attributes to a
         # label.
         attached_bytes = dict(self.figures)
@@ -851,10 +818,10 @@ class Orchestrator:
         # Pre-flight config check, before any API spend.
         self._startup_capability_guard()
         self._startup_identity_guard()
-        # Inputs derived from the bundle in __init__. That they are the
-        # ORIGINAL bundle's is enforced below, by the paper axes passed to
+        # Inputs derived from the paper in __init__. That they are the
+        # ORIGINAL paper's is enforced below, by the paper axes passed to
         # `Session.resume` — not by config_fp, which folds in no part of the
-        # paper. The figures and labels are rebuilt from the same bundle the
+        # paper. The figures and labels are rebuilt from the same paper the
         # session started against, so the rebuilt prompt and fingerprint match
         # the original session.
         instrument = self.instrument
@@ -888,9 +855,8 @@ class Orchestrator:
             expected_checker_fp=expected_checker_fp,
             expected_review_fp=expected_review_fp,
             # The PAPER, checked on the same terms and in the same place as the
-            # three config axes. It rides in none of them, so nothing above can
-            # notice an edited text.md or a re-cropped figure.
-            expected_bundle=self.bundle)
+            # three config axes. It rides in none of them.
+            expected_paper=self.paper)
         # A resumed session is live again: clear any pause_reason left by a
         # tool-call-cap pause so it never lingers past the resume that acted
         # on it (only the pause writes it; the resume clears it).
@@ -1010,7 +976,7 @@ class Orchestrator:
         self._reseed_usage_from_meta()
         self.extraction_record = self.session.load_extraction_record()
         self.dispatcher = ToolDispatcher(
-            self.extraction_record, self.template, self.paper_text,
+            self.extraction_record, self.template, self.quote_text,
             ext_image_labels, reference_lists=self.reference_lists,
         )
         self._warn_inert_decoding_params()
@@ -1055,14 +1021,14 @@ class Orchestrator:
         system message and the user message the run would send, the second
         rendered text-only through the helper a real run captures. That
         message is where the paper's whole text, every supplement's prose and
-        each exhibit's label and transcription actually sit, so a report
+        each picture's name and caption actually sit, so a report
         showing the instrument alone would preview the smaller half of what a
         run spends its input tokens on and none of the framing the engine
         builds around the study.
 
         The paper's own fingerprint axes are printed beside the run's, on the
         keys `run.json` records them under. A dry run is per-paper, so the
-        question a bundle's axes answer — whether this crop, transcription or
+        question a paper's axes answer — whether this picture, text or
         supplement moved the input's identity — is answerable here without
         paying for the run that would record them.
 
@@ -1075,7 +1041,7 @@ class Orchestrator:
         self.system_text = fps["system_text"]
 
         tool_catalogue = self.instrument.tool_catalogue()
-        # Every crop the message attaches, as a manifest: the label an `<img>`
+        # Every picture the message attaches, as a manifest: the label an `<img>`
         # citation must name, in the order the message attaches them, each
         # named by the document it came out of, because a label alone does not
         # say which. The count is the one number a reader of this report takes
@@ -1089,7 +1055,7 @@ class Orchestrator:
         # Built ONCE, here, and read twice: the manifest below names what it
         # attaches, and the text view further down is projected from the very
         # blocks it built. Two builds of one message is two answers to what
-        # the extractor is sent, and the encoding a crop pays for is spent
+        # the extractor is sent, and the encoding a picture pays for is spent
         # again for the second.
         extractor_blocks, attached = self._extractor_message()
         attached_exhibits = [self._exhibit_manifest_entry(label, document)
@@ -1109,7 +1075,7 @@ class Orchestrator:
             if self.checker_enabled else None)
         # Rendered through the same helper a real run captures and sends, so
         # the preview matches what the reviewer would be shown. It is
-        # paper-independent: which crops the reviewer actually receives is
+        # paper-independent: which pictures the reviewer actually receives is
         # settled where they are attached, in its user message.
         review_system = (self._render_review_system_text()
                          if self.final_review else None)
@@ -1117,12 +1083,12 @@ class Orchestrator:
         # The extractor's user message, projected from the blocks built above
         # by the same helper that captures it into a session, so the preview
         # cannot say one thing and the message another. Text-only: an image
-        # block is rendered as a placeholder naming the crop's file
+        # block is rendered as a placeholder naming the picture's file
         # (`framing.image_placeholder`), which is the most a written report
         # can carry of one, and the exhibits block below itemises them.
         user_message = render_message_text(extractor_blocks, attached)
         # The reviewer's, on the same terms and from the same construction the
-        # review turn sends. Its exhibits are the whole bundle's, so this is
+        # review turn sends. Its pictures are the whole paper's, so this is
         # what that role is sent.
         review_user_message = (
             render_message_text(*self._review_message(
@@ -1146,11 +1112,8 @@ class Orchestrator:
             "engine_fp": fps["engine_fp"],
             "run_fp": fps["run_fp"],
             # The paper, folded into none of the axes above: `run_fp` says
-            # what would be asked and `bundle_fp` what it would be asked of.
-            # Recomputed from the loaded bundle by the one recipe a run
-            # records, in the key order `run.json` uses, so a preview and a
-            # record of the same bundle are read the same way.
-            **bundle_fingerprint(self.bundle),
+            # what would be asked and `paper_fp` what it would be asked of.
+            **paper_fingerprint(self.paper),
             "template_hash": self.instrument.template_hash,
             "prompt_hash": fps["prompt_hash"],
             "tool_set_hash": fps["tool_hash"],
@@ -1417,7 +1380,7 @@ class Orchestrator:
             # One line per exhibit, so the file is a list a reader or a
             # script can take a line at a time. What each exhibit arrives
             # with is in `user_message.md`, in the block it belongs to. A
-            # study supplying no crops gets no file, on the terms an empty
+            # study supplying no pictures gets no file, on the terms an empty
             # `api_calls.jsonl` is not written: an absent file says nothing
             # was attached, where an empty one reads as a report that failed
             # to write.
@@ -2634,52 +2597,15 @@ class Orchestrator:
         return f"{where}[{label}]"
 
     def _attached_exhibits_record(self, labels):
-        """The session's record of the exhibits the extractor's message carried.
-
-        One entry per attachment, in the order the message attaches them,
-        carrying the label an `<img>` citation must name, the document it came
-        out of, the caption the paper prints beside it, the footnote it prints
-        under it, and whether the exhibit's content rode with it as text. The
-        two texts are the half a label alone cannot supply: `table_02` says
-        which crop was cited and nothing about which table it is or what its
-        small print qualified, and no other capture holds the manifest's
-        wording once the bundle directory has moved on. A crop the manifest
-        gave neither of records a null in each, which is a different fact from
-        an empty string — and, for the footnote, one the reader of a
-        transcript is told apart from a session that recorded no footnotes at
-        all.
-
-        `document` is null for the article's own crops and the supplement's
-        name for a supplement's — the value `_exhibit_manifest_entry` prints,
-        so the preview and the record name a document one way. A label cannot
-        carry it: the format makes a label unique across the bundle, so a
-        citation resolves without it, but a value read out of a supplement is
-        a claim about THAT document, and the message's sections are the only
-        other place the distinction is kept. They are not in the record, and
-        the bundle directory is not required to still exist.
-
-        `labels` is the message's own figure sequence — the article's
-        followed by each supplement's, in the order they attach — so the
-        record covers every crop the message carried rather than the
-        article's alone. Empty only for a bundle that supplies no crops at
-        all.
-        """
+        """The session's record of the pictures the extractor's message
+        carried, in order: the name an `<img>` citation gives, the document
+        it came out of (null for the article, the supplement's name
+        otherwise), and the printed label and caption it was introduced by
+        (null where it has neither)."""
         return [{"label": label,
                  "document": document,
-                 "caption": self.image_captions.get(normalise_label(label)),
-                 "notes": self.image_notes.get(normalise_label(label)),
-                 # Whether the exhibit's content rode with it as text. A flag
-                 # rather than the markup: the transcription itself is in the
-                 # rendered prompt this record is captured beside, from
-                 # `--diagnostics standard` up, and repeating it here would
-                 # put a table in meta once per attachment. The flag is what
-                 # the transcript's figures table answers "was this cell read
-                 # as text or off pixels" from, per exhibit, without a reader
-                 # going back through the prompt. `tables_fp` and
-                 # `supplements_fp` say WHICH transcriptions the bundle held,
-                 # the article's and each supplement's; this says, per crop
-                 # attached, whether the message carried one beside it.
-                 "transcribed": normalise_label(label) in self.image_tables}
+                 "caption": self.image_captions.get(normalise_label(label))
+                 or None}
                 for label, document in labels]
 
     def _extractor_message(self):
@@ -2697,13 +2623,13 @@ class Orchestrator:
         supplement's. The normalised label set beside it is the dispatcher's,
         keyed by `normalise_label` and unordered, so a view derived from that
         would name the labels a message carries in a case and an order the
-        message never used. A bundle supplying no crops has an empty sequence, and its
+        message never used. A paper with no pictures has an empty sequence, and its
         message states that none accompany the study.
         """
         ext_figures = self.figures
         blocks = build_initial_user_blocks(
             self.study_id, self.paper_text, ext_figures, self.image_captions,
-            self.image_notes, self.image_tables, self.supplements,
+            self.supplements,
         )
         return blocks, message_figure_labels(ext_figures, self.supplements)
 
@@ -2721,7 +2647,7 @@ class Orchestrator:
 
         The ONE construction of that message, on the extractor's terms above:
         the review turn sends it, and `--dry-run` prints its text view. Its
-        exhibits are the whole bundle's, as every role's are.
+        pictures are the whole paper's, as every role's are.
 
         `extraction_record_dict` is the only part of it a dry run cannot
         know, which is why it is the caller's argument rather than read from
@@ -2732,8 +2658,7 @@ class Orchestrator:
         blocks = build_review_user_blocks(
             self.study_id, self.paper_text, review_figures,
             extraction_record_dict,
-            self.image_captions, self.image_notes, self.image_tables,
-            self.supplements,
+            self.image_captions, self.supplements,
         )
         return blocks, message_figure_labels(review_figures,
                                              self.supplements)
@@ -2744,7 +2669,7 @@ class Orchestrator:
         Captured into the session at creation time so the transcript view
         never has to re-read the paper text from disk, and printed by
         `--dry-run` so what a run would send can be read before it is paid
-        for. Only the crops' bytes are absent; each is named where it
+        for. Only the pictures' bytes are absent; each is named where it
         attaches.
         """
         blocks, labels = self._extractor_message()
@@ -2753,7 +2678,7 @@ class Orchestrator:
     def _render_review_system_text(self):
         """The reviewer's rendered system message.
 
-        Paper-independent, like the extractor's: which cropped exhibits the
+        Paper-independent, like the extractor's: which pictures the
         reviewer actually receives is decided where they are attached, not in
         this text.
         """
@@ -2840,7 +2765,7 @@ class Orchestrator:
         accept images.
 
         This pipeline extracts from the paper AND its exhibits: a table's
-        value is read off a crop, an `<img>` citation names one, and the
+        value is read off a picture, an `<img>` citation names one, and the
         checker verifies a value against the exhibit it was read from. A model
         that cannot receive an image cannot do any of that, so a run
         configured with one is not a degraded run, it is a different task
@@ -2872,17 +2797,17 @@ class Orchestrator:
             for role, model, key in blind)
         raise AgenticExtractionError(
             f"Image input is not optional in this pipeline: {named} cannot "
-            f"accept images. The extractor and the reviewer are shown every "
-            f"cropped exhibit the bundle supplies, and the checker the one a "
-            f"citation names — a value taken from a table is cited as "
-            f"`<img>label</img>` and checked against the crop it names — so "
+            f"accept images. The extractor and the reviewer are shown the "
+            f"picture of every figure and table that has one, and the checker "
+            f"the one a citation names — a value read off a picture is cited "
+            f"as `<img>name</img>` and checked against it — so "
             f"a text-only model would be asked for evidence it cannot see. "
             f"Configure a model with image input for every enabled stage."
         )
 
     def _startup_identity_guard(self):
         """Fail loudly, before any API spend, when the checker would have no
-        study-identity context at all: the bundle carries no `summary` AND
+        study-identity context at all: the paper has no abstract AND
         the template declares no `role: summary` field. Names both remedies.
 
         Gated on the checker running at all: with `max_checks_per_field: 0`
@@ -2891,26 +2816,25 @@ class Orchestrator:
         """
         if not self.checker_enabled:
             return
-        has_manifest_summary = bool((self.bundle.summary or "").strip())
+        has_abstract = bool((self.paper.summary or "").strip())
         has_role_summary = "summary" in self.template.get("role_fields", {})
-        if not has_manifest_summary and not has_role_summary:
+        if not has_abstract and not has_role_summary:
             raise AgenticExtractionError(
                 "No study-identity context available for the checker: the "
-                "paper bundle manifest has no `summary`, and the extraction "
-                "template declares no `role: summary` field. Fix EITHER: add "
-                "a `summary` key to the bundle manifest, OR mark a study-level "
-                "string field with `role: summary` in the template."
+                "paper has no abstract, and the extraction template declares "
+                "no `role: summary` field. Mark a study-level string field "
+                "with `role: summary` in the template."
             )
 
     def _study_identity_context(self):
         """Resolve the Checker's study-identity context.
 
         Precedence:
-          1. bundle.summary (manifest, highest precedence)
+          1. the paper's abstract (highest precedence)
           2. the extracted role:summary field's current value (it is
              verbatim-quote-validated like any field)
 
-        When neither is available (no manifest summary and the declared
+        When neither is available (no abstract and the declared
         role:summary field is still null/empty when the checker runs) the
         run is NOT killed: it falls back to title + DOI as minimal identity
         context and records a one-time warning.
@@ -2920,15 +2844,15 @@ class Orchestrator:
         persisted warning is decided at finalisation, against the value the
         run ships (see `_check_shipped_summary_mismatch`).
         """
-        manifest_summary = (self.bundle.summary or "").strip()
+        abstract = (self.paper.summary or "").strip()
         extracted_summary = self._extracted_summary_value()
 
-        if manifest_summary and extracted_summary:
+        if abstract and extracted_summary:
             self._advise_summary_mismatch(
-                manifest_summary, extracted_summary)
+                abstract, extracted_summary)
 
-        if manifest_summary:
-            return render_study_identity_context(manifest_summary)
+        if abstract:
+            return render_study_identity_context(abstract)
         if extracted_summary:
             return render_study_identity_context(extracted_summary)
         return self._degraded_identity_context()
@@ -2961,8 +2885,8 @@ class Orchestrator:
         return str(value).strip()
 
     def _degraded_identity_context(self):
-        """Minimal identity context (title + DOI from the bundle manifest),
-        used when neither a manifest summary nor a populated role:summary
+        """Minimal identity context (the paper's title + DOI), used when
+        neither an abstract nor a populated role:summary
         field is available.
 
         The first time this is reached in a run segment it persists an
@@ -2976,17 +2900,17 @@ class Orchestrator:
             role_field = self.template.get("role_fields", {}).get("summary")
             field_name = role_field["variable"] if role_field else "(none)"
             self._record_warning(
-                f"identity-degradation: study {self.study_id} has no manifest "
-                f"summary and the role:summary field {field_name!r} is empty; "
+                f"identity-degradation: study {self.study_id} has no "
+                f"abstract and the role:summary field {field_name!r} is empty; "
                 f"the checker is falling back to title + DOI as minimal "
                 f"identity context."
             )
-        title = (self.bundle.title or "").strip()
-        doi = (self.bundle.doi or "").strip()
+        title = (self.paper.title or "").strip()
+        doi = (self.paper.doi or "").strip()
         return render_degraded_identity_context(title, doi)
 
-    def _advise_summary_mismatch(self, manifest_summary, extracted_summary):
-        """Advise on stderr, at most once per run segment, when the manifest
+    def _advise_summary_mismatch(self, abstract, extracted_summary):
+        """Advise on stderr, at most once per run segment, when the paper's
         summary and the role:summary value the checker is about to see diverge
         under fuzzy comparison (never fail).
 
@@ -3003,21 +2927,21 @@ class Orchestrator:
         """
         if self._summary_mismatch_advised:
             return
-        if _summaries_match(manifest_summary, extracted_summary):
+        if _summaries_match(abstract, extracted_summary):
             return
         self._summary_mismatch_advised = True
         self.session.append_event({
             "event": "summary_mismatch_advisory",
             "phase": self.session.meta.get("current_phase"),
             "message": (
-                f"study {self.study_id} manifest summary and the "
+                f"study {self.study_id} abstract and the "
                 f"role:summary value in hand diverge under fuzzy comparison. "
                 f"Mid-run observation only: the value may still change, and "
                 f"the shipped output is re-checked at finalisation."),
         })
         print(
             f"WARNING: summary-mismatch (mid-run): study {self.study_id} "
-            f"manifest summary and the current role:summary value diverge "
+            f"abstract and the current role:summary value diverge "
             f"under fuzzy comparison. If this is not resolved by the end of "
             f"the run it will be recorded in meta.warnings.",
             file=sys.stderr,
@@ -3059,14 +2983,14 @@ class Orchestrator:
 
     def _check_shipped_summary_mismatch(self, status):
         """Evaluate the summary-mismatch tripwire against the value the run
-        SHIPS, and persist a warning to meta.warnings when the bundle
-        manifest's summary and the shipped role:summary value diverge under
+        SHIPS, and persist a warning to meta.warnings when the paper's
+        abstract and the shipped role:summary value diverge under
         fuzzy comparison.
 
-        The manifest summary and the extracted one are independent accounts
+        The abstract and the extracted summary are independent accounts
         of the same study, so divergence is the signal that a run may be
-        describing the wrong paper. The warning names the three hypotheses
-        (wrong paper, distrusted search-index abstract, extraction error)
+        describing the wrong paper. The warning names both hypotheses
+        (wrong paper, extraction error)
         rather than picking one; nothing here can tell them apart.
 
         meta.warnings is a statement about the finished artefact, so this is
@@ -3074,7 +2998,7 @@ class Orchestrator:
         run resolved before finishing leaves no warning here (its trace is
         the `summary_mismatch_advisory` event). Reading only persisted state
         also makes the tripwire resume-proof, and it is not gated on the
-        checker: the comparison is a property of the bundle and the output.
+        checker: the comparison is a property of the paper and the output.
 
         Declines to judge when `status` is not CONSIDERED (an aborted run's
         role:summary is a work-in-progress snapshot), and when either side of
@@ -3082,17 +3006,16 @@ class Orchestrator:
         """
         if status not in CONSIDERED_STATUSES:
             return
-        manifest_summary = (self.bundle.summary or "").strip()
+        abstract = (self.paper.summary or "").strip()
         shipped_summary = self._extracted_summary_value()
-        if not manifest_summary or not shipped_summary:
+        if not abstract or not shipped_summary:
             return
-        if _summaries_match(manifest_summary, shipped_summary):
+        if _summaries_match(abstract, shipped_summary):
             return
         self._record_warning(
-            f"summary-mismatch: study {self.study_id} manifest summary and "
+            f"summary-mismatch: study {self.study_id} abstract and "
             f"the shipped role:summary value diverge under fuzzy comparison; "
-            f"the bundle may point at the wrong paper, the manifest summary "
-            f"may be a distrusted search-index abstract, or the extraction "
+            f"the package may be the wrong paper, or the extraction "
             f"may have got the field wrong."
         )
 
@@ -3883,11 +3806,11 @@ class Orchestrator:
             return [], {}
 
         # The four maps the checker resolves a citation through, all four the
-        # WHOLE bundle's and all four keyed the same way. They travel together
+        # WHOLE paper's and all four keyed the same way. They travel together
         # because they answer one question between them — what this label is,
-        # where its crop is, what it prints underneath, and what its content
+        # where its picture is, what it prints underneath, and what its content
         # says — and a checker holding three of them agrees with the extractor
-        # about which labels exist while disagreeing about which crops it can
+        # about which labels exist while disagreeing about which pictures it can
         # produce.
         checker_image_labels = self.image_labels
         checker_figures = self.image_figures
@@ -3920,25 +3843,15 @@ class Orchestrator:
                 # validator will hold its verdict's field to.
                 reference_lists=self.reference_lists,
                 figures=checker_figures,
-                # The footnote each attached crop prints, where the bundle's
-                # declaration records one. It is inside the crop already, so it adds no
-                # context to the checker's narrow view; it makes the smallest
-                # print on the exhibit legible without resolving it off pixels.
+                # A cited exhibit's footnotes and, for a table, its HTML: the
+                # checker sees the picture without the paper around it.
                 exhibit_notes=checker_notes,
-                # The content of each attached crop as text, where the bundle
-                # transcribes it. On the footnote's side of the checker's
-                # narrow view rather than the caption's: it is the exhibit's
-                # own content, which the crop already carries as pixels, and
-                # not a description of the exhibit from outside it. What it
-                # buys is that a cell can be read rather than resolved off an
-                # image, which is the whole of what a checker looking at a
-                # table is doing.
                 exhibit_tables=checker_tables,
                 # The paper text the quotes are windowed into, and how wide
                 # the window is. The paper is the run's INPUT and rides in no
                 # fingerprint; the width is config identity and rides in
                 # checker_fp.
-                paper_text=self.paper_text,
+                paper_text=self.quote_text,
                 context_chars=self.checker_config.context_chars,
             )
             self._check_counts[path] = self._check_counts.get(path, 0) + 1
@@ -4477,7 +4390,7 @@ def _summaries_match(a, b):
     "cannot compare" and does NOT warn.
 
     The ratio is sensitive to length: a partially-written abstract can score
-    below the threshold against the same paper's manifest summary and then
+    below the threshold against the same paper's abstract and then
     pass comfortably once complete. That is why the persisted warning is
     decided at finalisation, on the shipped value, and only advised mid-run
     (see `_check_shipped_summary_mismatch`).

@@ -8,7 +8,7 @@ name = "meltiro"
 # session's provenance record, so a second declaration here could drift from
 # the one the runtime reports and silently misdate an extraction's audit trail.
 dynamic = ["version"]
-description = "Agentic LLM-assisted data extraction for systematic reviews: paper bundle + config in, structured evidence-linked extraction out."
+description = "Agentic LLM-assisted data extraction for systematic reviews: paper package + config in, structured evidence-linked extraction out."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -37,33 +37,13 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 dependencies = [
-    # The paper bundle format: the specification of what a run is given, and
-    # the code that enforces it. meltiro reads bundles and does not define
-    # them, so the definition is imported: `load_bundle` refuses behind
-    # `alteksto.bundle.validate_bundle` first, and enumerates `figures/`
-    # through `alteksto.bundle.figure_files`, so nothing this package accepts
-    # is outside that specification and what it reads off the directory is
-    # that specification's answer. What it refuses beyond the format — three
-    # cases of its own, `meltiro.bundle.consumer_problems` — is this
-    # pipeline's business, not the format's. Anyone building a bundle builds
-    # to alteksto, which is also where a bundle is produced from a PDF.
-    #
-    # The floor is a FORMAT floor: alteksto declares one schema version per
-    # release and validates a manifest against exactly that number (checked
-    # against the pinned 0.3.0, `SCHEMA_VERSION` in its `bundle.py`), so an
-    # install below the floor does not read the format producers write — it
-    # refuses every bundle, and it refuses them as a manifest error rather
-    # than as anything a reader would recognise as a version mismatch. The
-    # floor is therefore where the format this package reads arrives: the
-    # transcriptions a table exhibit may carry beside its crop, and the
-    # supplementary material a bundle may carry beside the article. It is
-    # also where `figure_files` arrives, and where the page stack moved
-    # behind an extra so that this dependency weighs what the contract
-    # weighs: `alteksto.bundle` imports the standard library and nothing
-    # else, and no environment that only reads bundles drags in a PDF
-    # library. tests/test_dependency_floors.py checks the resolved version
-    # against this number, and the fixtures against the resolved version.
-    "alteksto>=0.3.0",
+    # The paper package format, and the rendition every role is shown:
+    # `meltiro.paper` reads a package only through
+    # `alteksto.format.render.render`, which validates it first. Pinned to the
+    # same commit as requirements/sisters.txt rather than given a floor:
+    # alteksto-next restarted its version numbers, so no floor can tell its
+    # 0.1.0 from the old alteksto's 0.3.0, which reads a different format.
+    "alteksto @ git+https://github.com/edpenington/alteksto-next.git@defb882a0215de5912ee7ecd8474a99e991f3ec7",
     # The shared provider layer: adapters, model registry, cost arithmetic —
     # and, since meltiro builds no provider client of its own, the package that
     # carries the provider SDKs. `direktoro.build_adapter` resolves the
@@ -74,7 +54,7 @@ dependencies = [
     #
     # meltiro stays importable WITHOUT it — every name `import meltiro`
     # advertises resolves with direktoro absent, so a consumer that only reads
-    # and validates bundles can install --no-deps and add `alteksto` and
+    # and validates packages can install --no-deps and add `alteksto` and
     # `pyyaml` (both needed by the import itself) plus `python-dotenv` (needed
     # by the CLI) by hand. --no-deps here means "without the provider layer",
     # NOT "without dependencies": the other three are load-bearing either way.

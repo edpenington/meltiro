@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import ResumeRefused
@@ -49,7 +49,7 @@ def _orch(config_dir, bundle_dir, out_dir, *, cap,
     """
     sampling = dict(sampling) if sampling else {"temperature": 0.0}
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model=extractor,
@@ -88,16 +88,16 @@ def _run_to_cap_pause(orch, tool_id):
 # ---------------------------------------------------------------------------
 
 def test_resume_with_raised_cap_is_accepted_and_completes(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
     # Segment 1: cap of 1, one tool-calling turn, then a cap-hit pause.
     session_dir = _run_to_cap_pause(
-        _orch(config_dir, bundle_minimal_dir, out, cap=1), "s1")
+        _orch(config_dir, paper_minimal_dir, out, cap=1), "s1")
 
     # Segment 2 is built with the RAISED cap from the start. The cap is out of
     # the fingerprint, so config_fp is unmoved, the resume is accepted, and the
     # same conversation continues to completion.
-    orch2 = _orch(config_dir, bundle_minimal_dir, out, cap=50)
+    orch2 = _orch(config_dir, paper_minimal_dir, out, cap=50)
     orch2.resume_session(session_dir)  # must not raise
     orch2._adapter_for_role = lambda role: object()
 
@@ -116,30 +116,30 @@ def test_resume_with_raised_cap_is_accepted_and_completes(
 # ---------------------------------------------------------------------------
 
 def test_changed_temperature_still_refuses_resume(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A genuine decoding change must still refuse resume. z-ai/glm-5v-turbo accepts
     # temperature (claude-opus-4-8 rejects it, so it would be a no-op there),
     # so changing it moves the resolved decoding dict, the decoding hash, and
     # config_fp. An in_progress session (prepared, not run) is resumable; the
     # drift gate fires before any spend.
-    orch1 = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch1 = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                   extractor="z-ai/glm-5v-turbo", cap=5, sampling={"temperature": 0.0})
     orch1.prepare_new_session()
     session_dir = orch1.session.session_dir
 
-    orch2 = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch2 = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                   extractor="z-ai/glm-5v-turbo", cap=5, sampling={"temperature": 0.9})
     with pytest.raises(ResumeRefused):
         orch2.resume_session(session_dir)
 
 
 def test_changed_template_still_refuses_resume(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A template edit moves template_hash, hence config_fp, so resume refuses.
     cfg = tmp_path / "config"
     shutil.copytree(config_dir, cfg)
 
-    orch1 = _orch(cfg, bundle_minimal_dir, tmp_path / "runs", cap=5)
+    orch1 = _orch(cfg, paper_minimal_dir, tmp_path / "runs", cap=5)
     orch1.prepare_new_session()
     session_dir = orch1.session.session_dir
 
@@ -148,7 +148,7 @@ def test_changed_template_still_refuses_resume(
         tmpl.read_text(encoding="utf-8") + "\n# a trailing comment\n",
         encoding="utf-8")
 
-    orch2 = _orch(cfg, bundle_minimal_dir, tmp_path / "runs", cap=5)
+    orch2 = _orch(cfg, paper_minimal_dir, tmp_path / "runs", cap=5)
     with pytest.raises(ResumeRefused):
         orch2.resume_session(session_dir)
 
@@ -158,11 +158,11 @@ def test_changed_template_still_refuses_resume(
 # ---------------------------------------------------------------------------
 
 def test_changing_cap_does_not_move_config_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
-    a = _orch(config_dir, bundle_minimal_dir, tmp_path / "a", cap=100)
+        config_dir, paper_minimal_dir, tmp_path):
+    a = _orch(config_dir, paper_minimal_dir, tmp_path / "a", cap=100)
     a.prepare_new_session()
     # A different cap: it is the operational budget, not config identity.
-    b = _orch(config_dir, bundle_minimal_dir, tmp_path / "b", cap=999)
+    b = _orch(config_dir, paper_minimal_dir, tmp_path / "b", cap=999)
     b.prepare_new_session()
 
     assert a.session.meta["config_fp"] == b.session.meta["config_fp"]
@@ -176,16 +176,16 @@ def test_changing_cap_does_not_move_config_fp(
 # ---------------------------------------------------------------------------
 
 def test_meta_records_cap_and_resume_event_records_the_change(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
-    orch1 = _orch(config_dir, bundle_minimal_dir, out, cap=7)
+    orch1 = _orch(config_dir, paper_minimal_dir, out, cap=7)
     orch1.prepare_new_session()
     # Session.create froze the starting bounds in meta.caps (the provenance
     # home of the budget now that it is out of config identity).
     assert orch1.session.meta["caps"]["max_tool_calls"] == 7
     session_dir = orch1.session.session_dir
 
-    orch2 = _orch(config_dir, bundle_minimal_dir, out, cap=42)
+    orch2 = _orch(config_dir, paper_minimal_dir, out, cap=42)
     orch2.resume_session(session_dir)
     # The recorded bounds now reflect the segment in force.
     assert orch2.session.meta["caps"]["max_tool_calls"] == 42
@@ -199,7 +199,7 @@ def test_meta_records_cap_and_resume_event_records_the_change(
 
 
 def test_refused_resume_does_not_mutate_meta(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # The drift gate must refuse BEFORE any meta mutation: a refused resume
     # leaves the paused session byte-identical (no caps update, no `resumed`
     # event), so the audit trail never shows a segment that was not run.
@@ -207,7 +207,7 @@ def test_refused_resume_does_not_mutate_meta(
     # z-ai/glm-5v-turbo accepts temperature (claude-opus-4-8 drops it via its quirk,
     # which would make the change a fingerprint no-op), so the 0.0 -> 0.9
     # change below genuinely moves config_fp and triggers the refusal.
-    orch1 = _orch(config_dir, bundle_minimal_dir, out,
+    orch1 = _orch(config_dir, paper_minimal_dir, out,
                   extractor="z-ai/glm-5v-turbo", cap=7, sampling={"temperature": 0.0})
     orch1.prepare_new_session()
     session_dir = orch1.session.session_dir
@@ -216,7 +216,7 @@ def test_refused_resume_does_not_mutate_meta(
     meta_before = meta_path.read_bytes()
     events_before = events_path.read_bytes()
 
-    orch2 = _orch(config_dir, bundle_minimal_dir, out,
+    orch2 = _orch(config_dir, paper_minimal_dir, out,
                   extractor="z-ai/glm-5v-turbo", cap=42, sampling={"temperature": 0.9})
     with pytest.raises(ResumeRefused):
         orch2.resume_session(session_dir)

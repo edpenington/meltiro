@@ -40,8 +40,8 @@ def test_the_refusal_message_shows_the_papers_own_text():
         "Quote not found in paper text after normalisation: '88 (7.0%)'. "
         "The closest text in the paper reads: '88 (7.0)'. Did you mean that? "
         "Copy a verbatim substring including punctuation, or, if the "
-        "information is in a figure or table, use <img>label</img> with one "
-        "of the available labels: table_01."
+        "information is read off a picture, use <img>name</img> with one "
+        "of the available names: table_01."
     )
 
 

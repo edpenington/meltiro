@@ -352,23 +352,12 @@ def source_hash():
 def alteksto_version():
     """The installed alteksto's version string, or None when it is absent.
 
-    alteksto owns the paper bundle format: it decides whether a directory is
-    a bundle at all, and which files under `figures/` are the crops a run
-    attaches. So it is what a run's INPUT was admitted by, and a record that
-    named the engine and the paper but not the version that read the paper
-    would leave a reader unable to say which contract the input met.
-
-    It reaches no fingerprint, and that is deliberate rather than an
-    oversight. An engine fingerprint answers "was this the same question",
-    and a validator that accepts a bundle changes nothing about the question
-    asked of it; what the enumeration actually produced is already hashed on
-    the paper axis, as sorted (label, content-digest) pairs in `figures_fp`.
-    So the version is recorded and compared by a human, beside the versions
-    that do move fingerprints.
-
-    Read lazily and None rather than an exception on ImportError, matching
-    `direktoro_version()`, so a record can still be written by a tree where
-    the import has gone missing.
+    alteksto validates the paper package a run is handed and renders the text
+    and pictures every role is shown, so a record names it beside the engine.
+    What it rendered is hashed on the paper axes (`text_fp`, `figures_fp`);
+    the version that produced the package is in `package.json`, hashed in
+    `sidecar_fp`. None rather than an exception on ImportError, matching
+    `direktoro_version()`.
     """
     try:
         import alteksto
@@ -391,7 +380,7 @@ def direktoro_version():
     Read lazily, inside the function, and None rather than an exception when
     the import fails: `import meltiro` must keep working with direktoro absent
     (a consumer that installs the wheel `--no-deps` has none, and reads and
-    validates bundles without ever placing a call). None is the absent marker
+    validates packages without ever placing a call). None is the absent marker
     a run record carries, on the same terms as an absent `git_commit`, and it
     folds into the engine fingerprint as its own fixed token so an engine with
     no direktoro is never mistaken for one with a direktoro whose version went

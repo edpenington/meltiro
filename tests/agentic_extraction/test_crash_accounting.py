@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
@@ -40,7 +40,7 @@ def _orch(config_dir, bundle_dir, out_dir, *, cap=50, rates=RATES):
     """An extractor-only Orchestrator (checker and reviewer off), mirroring the
     cap-bonus tests' offline harness."""
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model=EXTRACTOR,
@@ -72,9 +72,9 @@ def _usage(*, inp, out, cache_create=0, cache_read=0):
 # ---------------------------------------------------------------------------
 
 def test_hard_crash_mid_loop_preserves_accumulated_spend(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     session_dir = orch.session.session_dir
 
@@ -91,7 +91,7 @@ def test_hard_crash_mid_loop_preserves_accumulated_spend(
 
     # Reload the session as --resume does. A fresh Orchestrator starts its
     # accumulators at zero, then reseeds them from the persisted meta.
-    orch2 = _orch(config_dir, bundle_minimal_dir, out)
+    orch2 = _orch(config_dir, paper_minimal_dir, out)
     orch2.resume_session(session_dir)
 
     assert orch2._input_tokens == 1000
@@ -106,9 +106,9 @@ def test_hard_crash_mid_loop_preserves_accumulated_spend(
 # ---------------------------------------------------------------------------
 
 def test_pause_and_resume_do_not_double_count_spend(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
-    orch1 = _orch(config_dir, bundle_minimal_dir, out)
+    orch1 = _orch(config_dir, paper_minimal_dir, out)
     orch1.prepare_new_session()
     session_dir = orch1.session.session_dir
 
@@ -119,7 +119,7 @@ def test_pause_and_resume_do_not_double_count_spend(
     orch1._pause("tool_cap_hit")
 
     # Resume reseeds segment-1 spend exactly once (not zero, not doubled).
-    orch2 = _orch(config_dir, bundle_minimal_dir, out)
+    orch2 = _orch(config_dir, paper_minimal_dir, out)
     orch2.resume_session(session_dir)
     assert orch2._input_tokens == 1000
     assert orch2._output_tokens == 400
@@ -146,9 +146,9 @@ def test_pause_and_resume_do_not_double_count_spend(
 # ---------------------------------------------------------------------------
 
 def test_checkpoint_and_reseed_usage_round_trip(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     # Extractor-style token accumulation plus a checker-style fractional cost
@@ -168,7 +168,7 @@ def test_checkpoint_and_reseed_usage_round_trip(
     assert meta["cost_usd"] == round(0.123456789, 6)
 
     # A fresh Orchestrator (accumulators at zero) reseeds from that meta.
-    orch2 = _orch(config_dir, bundle_minimal_dir, out)
+    orch2 = _orch(config_dir, paper_minimal_dir, out)
     orch2.session = orch.session
     orch2._reseed_usage_from_meta()
     assert orch2._input_tokens == 1200

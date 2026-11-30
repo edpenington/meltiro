@@ -21,7 +21,7 @@ import pytest
 
 from direktoro import NormalisedResponse, NormalisedUsage
 from meltiro import orchestrator as orch_mod
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.field_history import build_field_history
@@ -342,7 +342,7 @@ class TestAggregate:
 def _orch(config_dir, bundle_dir, out_dir, *, max_checks_per_field=2,
           final_review=False, review_model=None):
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(max_tokens=1024, checker_model=CHECKER),
         review_model=review_model,
@@ -414,9 +414,9 @@ def _stub_fanout(monkeypatch, verdicts_per_call):
 
 
 def test_a_real_challenge_then_revision_is_recorded_in_order(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, max_checks_per_field=2)
+    orch = _orch(config_dir, paper_minimal_dir, out, max_checks_per_field=2)
     orch.prepare_new_session()
     _drive(orch, [_write_turn("t1", "A synthetic study"),
                   _write_turn("t2", QUOTE),
@@ -440,11 +440,11 @@ def test_a_real_challenge_then_revision_is_recorded_in_order(
 
 
 def test_a_real_overrule_is_inferred_from_the_repeated_write(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # One check per field, so the second write gets no verdict of its own and
     # the only signal available is that the same value was written again.
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, max_checks_per_field=1)
+    orch = _orch(config_dir, paper_minimal_dir, out, max_checks_per_field=1)
     orch.prepare_new_session()
     _drive(orch, [_write_turn("t1", "A synthetic study"),
                   _write_turn("t2", "A synthetic study"),
@@ -466,7 +466,7 @@ def test_a_real_overrule_is_inferred_from_the_repeated_write(
 
 
 def test_field_history_regenerates_identically_from_the_event_log_alone(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     """The file is derived, so it is never a second source of truth.
 
     Nothing but `tool_calls.jsonl` is read here: not the extraction output,
@@ -475,7 +475,7 @@ def test_field_history_regenerates_identically_from_the_event_log_alone(
     cannot account for.
     """
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, max_checks_per_field=2)
+    orch = _orch(config_dir, paper_minimal_dir, out, max_checks_per_field=2)
     orch.prepare_new_session()
     _drive(orch, [_write_turn("t1", "A synthetic study"),
                   _write_turn("t2", QUOTE),
@@ -494,9 +494,9 @@ def test_field_history_regenerates_identically_from_the_event_log_alone(
 
 
 def test_a_paused_session_carries_a_field_history_too(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, max_checks_per_field=1)
+    orch = _orch(config_dir, paper_minimal_dir, out, max_checks_per_field=1)
     orch.max_tool_calls = 1
     orch.prepare_new_session()
     _drive(orch, [_write_turn("t1", "A synthetic study")])
@@ -532,11 +532,11 @@ def _review_resp(*blocks):
 
 
 def test_a_real_reviewer_edit_is_recorded_as_a_reviewer_revision(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The reviewer's own tool calls are `review_tool_call` events, so the
     stage a write came from is read off the event name rather than inferred."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, max_checks_per_field=0,
+    orch = _orch(config_dir, paper_minimal_dir, out, max_checks_per_field=0,
                  final_review=True, review_model=REVIEWER)
     orch.prepare_new_session()
 

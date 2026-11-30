@@ -33,7 +33,7 @@ Four rules define a window.
    run forwards and leaves how far it runs unconstrained: fragments a page
    apart arrive here as separate windows and reach the checker as separate
    passages, never spliced into one run of text.
-4. When the matched span sits inside a markdown table, the window is extended
+4. When the matched span sits inside a table, the window is extended
    upward to the top of that table and to the table's caption line, REGARDLESS
    of the character budget and of the slack in rule 2. This is the rule that
    resolves the motivating case: a fixed window cuts a wide table mid-row, and
@@ -48,6 +48,7 @@ in a transformed copy whose index map could not be tracked) yields no windows,
 and the caller says so rather than showing less than it promised.
 """
 
+import re
 from bisect import bisect_right
 from collections import namedtuple
 from functools import lru_cache
@@ -59,11 +60,11 @@ from meltiro.quote_check import locate_quote
 # must never mistake surrounding paper text for the evidence it was handed, so
 # the span is delimited explicitly. The forms are chosen to be absent from
 # research-paper prose (as `<q>` is on the extractor's side) and to survive
-# inside a markdown table cell.
+# inside a table cell.
 QUOTE_OPEN_MARKER = "[[QUOTE]]"
 QUOTE_CLOSE_MARKER = "[[/QUOTE]]"
 
-# Blank lines tolerated between a markdown table and the caption line above it.
+# Blank lines tolerated between a table and the caption line above it.
 # Two is enough for the usual "caption, blank, table" layout with a stray blank
 # line; beyond that the line above is not this table's caption.
 _MAX_CAPTION_GAP_LINES = 2
@@ -77,22 +78,14 @@ _MAX_CAPTION_GAP_LINES = 2
 # Why 250, from measured paper text rather than from taste. What the constant
 # governs is the SNAP DISTANCE at a window edge, not the length of a line: an
 # edge landing uniformly inside a line of length L travels a distance uniform
-# on [0, L), so long lines are over-represented in the distances actually paid,
-# and a slack chosen off the line-length median would be optimistic. Measured
-# over every offset in the three bundled paper texts, the median snap distance
-# is 175 in `bundle_unicode`, 163 in `bundle_tables` and 35 in
-# `bundle_minimal`; the figures are reproducible from the fixtures in this
-# repo, which is the point of quoting them. 250 clears all three, so in each of
-# them MORE THAN HALF of window edges still reach a whole line boundary: 61%,
-# 60% and 100%. The first two are what set the constant and the reason it is
-# not smaller, since both carry the long markdown-converted paragraphs a real
-# paper carries; a slack justified against `bundle_minimal` alone would only
-# flatter itself, because nothing in that text is long enough to test the
-# bound. 250 is also a quarter of the default 1000-character budget, which is
-# the other half of the choice: the realised window can exceed the configured
-# budget by at most 25% per side, whatever the paper's longest line happens to
-# be. Without the bound a single 20,000-character line would hand the checker
-# half the document, which is the failure this guards against.
+# on [0, L), so long lines are over-represented in the distances paid. Over
+# every offset in the renditions of the fixture packages the median snap
+# distance is 166 in `syn-degradation`, 140 in `syn-flexural` and 132 in
+# `demo-001`, and 250 lets 63%, 63% and 77% of window edges reach a whole line
+# boundary. 250 is also a quarter of the default 1000-character budget, so the
+# realised window exceeds the budget by at most 25% per side, whatever the
+# paper's longest line. Without the bound a single 20,000-character line would
+# hand the checker half the document.
 _LINE_SNAP_SLACK = 250
 
 # How far an edge may travel to get off the middle of a word once the line snap
@@ -144,24 +137,26 @@ def _line_end(index, line_no):
     return index.starts[line_no] + len(index.lines[line_no])
 
 
-def _is_table_line(line):
-    """Whether `line` is a row of a markdown table.
+# The lines an HTML table in the rendition is written as: alteksto puts the
+# table's tags and each row on lines of their own (see its docs/rendition.md).
+_TABLE_LINE_STARTS = ("<table", "</table", "<thead", "</thead", "<tbody",
+                      "</tbody", "<tfoot", "</tfoot", "<tr", "</tr")
 
-    A pipe in the first non-space column is the whole test. It accepts the
-    header row, the `| --- |` delimiter, and every body row, and it rejects
-    prose that merely contains a pipe.
-    """
-    return line.lstrip().startswith("|")
+# A MyST target line, `(name)=`, which the rendition puts above a table's
+# caption.
+_TARGET_LINE = re.compile(r"^\([^()\s]+\)=$")
+
+
+def _is_table_line(line):
+    """Whether `line` is a line of an HTML table as the rendition writes
+    one. The rendition never writes a pipe table."""
+    return line.lstrip().startswith(_TABLE_LINE_STARTS)
 
 
 def _table_block_start(index, line_no):
-    """First line of the markdown table containing `line_no`, or None when
-    that line is not part of a table.
-
-    The table is the run of contiguous lines beginning with a pipe, walked
-    backwards from `line_no`. A blank line ends the table, which is what
-    markdown means by it too.
-    """
+    """First line of the table containing `line_no`, or None when that line
+    is not part of a table: the run of contiguous table lines walked
+    backwards from `line_no`."""
     if not _is_table_line(index.lines[line_no]):
         return None
     first = line_no
@@ -177,7 +172,9 @@ def _caption_line(index, table_first):
     `_MAX_CAPTION_GAP_LINES` blank lines. It must stand on its own (the line
     above it is blank, or it is the first line of the paper): the last line of
     a running paragraph is not a caption, and dragging half a sentence into
-    the window would be worse than showing no caption at all.
+    the window would be worse than showing no caption at all. A MyST target
+    line, `(name)=`, directly above it is the table's own and is included, so
+    the window names the exhibit.
     """
     i = table_first - 1
     gap = 0
@@ -191,7 +188,9 @@ def _caption_line(index, table_first):
     if not index.lines[i].strip() or _is_table_line(index.lines[i]):
         return None
     if i > 0 and index.lines[i - 1].strip():
-        return None
+        if not _TARGET_LINE.match(index.lines[i - 1].strip()):
+            return None
+        return i - 1
     return i
 
 

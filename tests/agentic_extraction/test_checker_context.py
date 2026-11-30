@@ -5,20 +5,20 @@ severity-table cell: `88 (7.0)` is a count of 88 and a percentage of 7.0 ONLY
 because a column header says so, and a checker shown the cell on its own cannot
 tell a count from a percentage.
 
-A bundle renders each table once, as a cropped image, and its `text.md` carries
-a sentinel line in place of the markdown, so no paper here offers a wide
-markdown table to quote from. The wide-table case is therefore built rather
-than borrowed: `_wide_table_paper` composes a synthetic paper these tests own.
+No fixture package here carries a table wide enough to push its header out of
+budget, so the wide-table case is built rather than borrowed:
+`_wide_table_paper` composes a synthetic paper these tests own, its table
+written as alteksto's rendition writes one.
 
 The ORDINARY-PROSE half of the bound (`TestWindowIsBounded`) needs a
 full-length paper with a paragraph line thousands of characters long, because
-that is what makes the line snap overrun its budget. It reads
-`tests/fixtures/bundle_tables/`, a committed fixture, so no test here depends
+that is what makes the line snap overrun its budget. It reads the
+`syn-flexural` fixture package, committed, so no test here depends
 on which papers a distribution happens to carry.
 
 The window is `checker_context_chars` characters of paper text on each side of
 the matched span, snapped outward to whole lines, with one window per fragment
-of an ellipsed quote and overlapping windows merged. A quote inside a markdown
+of an ellipsed quote and overlapping windows merged. A quote inside a
 table also drags in that table's header row, whatever the budget says, and its
 caption line when the paper sets that caption on its own line above the table
 (`quote_context._caption_line`; a caption laid out otherwise arrives only if it
@@ -27,6 +27,7 @@ what a call carrying no paper text renders, and a quote that cannot be located
 degrades with an explicit statement rather than silently showing less.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,7 @@ from meltiro.checker_prompts import (
     build_checker_user_message,
 )
 from meltiro.fingerprint import checker_config_fingerprint
+from meltiro.paper import load_paper
 from meltiro.quote_context import (
     QUOTE_CLOSE_MARKER,
     QUOTE_OPEN_MARKER,
@@ -45,17 +47,15 @@ from meltiro.quote_context import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# A committed fixture paper with paragraph lines running past two thousand
-# characters, which is what the prose half of the bound needs. A fixture, so
-# these tests depend on no paper outside `tests/fixtures/`.
-PROSE_PAPER_TEXT = (REPO_ROOT / "tests" / "fixtures" / "bundle_tables"
-                    / "text.md")
+# A committed fixture package whose rendition has paragraph lines running past
+# two thousand characters, which is what the prose half of the bound needs.
+PROSE_PAPER_DIR = REPO_ROOT / "tests" / "fixtures" / "packages" / "syn-flexural"
 
 # The cell that motivated the whole feature, and the two lines above the table
 # that make it readable.
 TABLE_CELL = "88 (7.0)"
-TABLE_CAPTION = "**Table 2. Severity Categories of Fatigue"
-TABLE_HEADER = "| Severity category | Total, No. (%) |"
+TABLE_CAPTION = "**Table 2.** Severity Categories of Fatigue"
+TABLE_HEADER = "<th>Severity category</th><th>Total, No. (%)</th>"
 
 
 # ---------------------------------------------------------------------------
@@ -65,8 +65,8 @@ TABLE_HEADER = "| Severity category | Total, No. (%) |"
 # The table rule is about a cell whose column header is too far above it to fit
 # in the character budget, and only a WIDE table puts a header there: narrow
 # rows keep the header inside the budget, where the ordinary line snap would
-# have reached it anyway. No paper in this repo carries such a table as
-# markdown, and none needs to, so these tests build the case they are about
+# have reached it anyway. No paper in this repo carries such a table, and
+# none needs to, so these tests build the case they are about
 # instead of depending on whichever paper happens to have one. The
 # columns, the row labels and every number below are invented. Only the shape
 # is borrowed: a caption, a header row naming counts and percentages, and rows
@@ -100,16 +100,15 @@ _TABLE_CELL_ROW = 8
 
 
 def _wide_table_paper():
-    """A synthetic paper whose one markdown table is wide enough to put a
-    column header outside the budget.
+    """A synthetic paper whose one table, written as the rendition writes one,
+    is wide enough to put a column header outside the budget.
 
     `TABLE_CELL` appears exactly once, in the total column of one body row,
     and every other cell in the table is a distinct invented number, so a
     quote of any cell resolves to the cell it was taken from.
     """
-    header = ("| Severity category | Total, No. (%) | "
-              + " | ".join(_TABLE_COLUMNS) + " |")
-    delimiter = "| " + " | ".join(["---"] * (2 + len(_TABLE_COLUMNS))) + " |"
+    header = ("<tr>" + TABLE_HEADER
+              + "".join(f"<th>{c}</th>" for c in _TABLE_COLUMNS) + "</tr>")
 
     rows = []
     for i, label in enumerate(_TABLE_ROW_LABELS):
@@ -119,7 +118,8 @@ def _wide_table_paper():
         for j in range(len(_TABLE_COLUMNS)):
             n = 100 + i * len(_TABLE_COLUMNS) + j
             cells.append(f"{n} ({n / 10:.1f})")
-        rows.append(f"| {label} | {total} | " + " | ".join(cells) + " |")
+        rows.append(f"<tr><td>{label}</td><td>{total}</td>"
+                    + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
 
     opening = (
         "A synthetic batch of 1257 units was put through every gauge. "
@@ -135,11 +135,17 @@ def _wide_table_paper():
         "",
         opening,
         "",
-        f"{TABLE_CAPTION}, Corrosion, Wear, and Deflection in a Batch**",
+        "(t2)=",
+        f"{TABLE_CAPTION}, Corrosion, Wear, and Deflection in a Batch",
         "",
+        "<table>",
+        "<thead>",
         header,
-        delimiter,
+        "</thead>",
+        "<tbody>",
         *rows,
+        "</tbody>",
+        "</table>",
         "",
         closing,
         "",
@@ -148,7 +154,7 @@ def _wide_table_paper():
 
 @pytest.fixture(scope="module")
 def prose_paper():
-    return PROSE_PAPER_TEXT.read_text(encoding="utf-8")
+    return load_paper(PROSE_PAPER_DIR).text
 
 
 @pytest.fixture(scope="module")
@@ -169,8 +175,9 @@ def _quote_candidates(paper):
     out = []
     for line in paper.split("\n"):
         stripped = line.strip()
-        if stripped.startswith("|"):
-            out.extend(cell.strip() for cell in stripped.split("|")
+        if stripped.startswith("<tr>"):
+            out.extend(cell.strip() for cell
+                       in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", stripped)
                        if len(cell.strip()) >= 8)
         else:
             for sentence in stripped.split(". "):
@@ -207,7 +214,7 @@ def _sweep(paper, budget):
                         and trail <= budget + LINE_SLACK):
                     continue
                 line_start = paper.rfind("\n", 0, span_start) + 1
-                if paper[line_start:].lstrip().startswith("|"):
+                if paper[line_start:].lstrip().startswith("<tr"):
                     exempt += 1
                 else:
                     overruns.append((quote[:60], lead, trail))
@@ -260,11 +267,16 @@ class TestTableHeaderAndCaption:
     def test_prose_outside_a_table_does_not_reach_for_a_header(self):
         # The table rule fires on a match inside a table, not on any match.
         paper = (
-            "**Table 1. Something**\n"
+            "**Table 1.** Something\n"
             "\n"
-            "| Group | Rate (%) |\n"
-            "| --- | --- |\n"
-            "| Brackets | 12 (4.1) |\n"
+            "<table>\n"
+            "<thead>\n"
+            "<tr><th>Group</th><th>Rate (%)</th></tr>\n"
+            "</thead>\n"
+            "<tbody>\n"
+            "<tr><td>Brackets</td><td>12 (4.1)</td></tr>\n"
+            "</tbody>\n"
+            "</table>\n"
             "\n"
             "A later paragraph reports that recruitment ran for 24 months.\n"
         )
@@ -500,10 +512,8 @@ class TestWindowIsBounded:
         The companion guard, that the table exemption fires somewhere, does
         NOT belong here; it lives in
         `test_the_table_exemption_is_genuinely_exercised`, against a table
-        these tests build for themselves. A bundle renders each table once as
-        an image and carries a sentinel line in the text, so this corpus may
-        legitimately hold no markdown table at all, and certainly none wide
-        enough to push a header out of budget. A guard a legitimate corpus can
+        these tests build for themselves. This corpus may legitimately hold no
+        table wide enough to push a header out of budget. A guard a legitimate corpus can
         switch off is not a guard, and it fails as an accusation against code
         that did nothing wrong.
 
@@ -516,11 +526,11 @@ class TestWindowIsBounded:
         budget = 1000
         checked = 0
         overruns = []
-        papers = sorted(REPO_ROOT.glob("tests/fixtures/**/text.md"))
+        papers = sorted(REPO_ROOT.glob("tests/fixtures/packages/*"))
         assert papers, "no paper fixtures found"
 
         for path in papers:
-            paper = path.read_text(encoding="utf-8")
+            paper = load_paper(path).quote_text
             seen, _, over = _sweep(paper, budget)
             checked += seen
             overruns.extend((path.name,) + entry for entry in over)
@@ -706,12 +716,12 @@ def _cli_args():
         diagnostics="standard", dry_run=True)
 
 
-def _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg):
+def _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg):
     from meltiro import cli
-    from meltiro.bundle import load_bundle
+    from meltiro.paper import load_paper
     from meltiro.config_bundle import load_config_bundle
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(str(bundle_minimal_dir))
+    bundle = load_paper(str(paper_minimal_dir))
     return cli._build_orchestrator(
         config, bundle, tmp_path / "runs", loop_cfg, _cli_args())
 
@@ -738,56 +748,56 @@ class TestPipelineKey:
             assert pipeline["checker_context_chars"] == 1000, config.name
 
     def test_the_value_reaches_the_checker_config(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["checker_context_chars"] = 250
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.context_chars == 250
 
     def test_zero_is_accepted_and_not_swallowed_as_absent(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["checker_context_chars"] = 0
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.context_chars == 0
 
     def test_the_default_stands_when_the_key_is_absent(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = _pipeline(config_dir)
         loop_cfg.pop("checker_context_chars", None)
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.context_chars == 1000
 
     @pytest.mark.parametrize("bad", [-1, -1000, 1.5, "1000", True, None])
     def test_a_bad_value_fails_loudly_at_startup(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys, bad):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys, bad):
         # None is the absent case and must NOT fail; every other value here is
         # a config error caught before any spend. Kept in one parametrisation
         # so the absent case is pinned next to the rejected ones.
         loop_cfg = _pipeline(config_dir)
         loop_cfg["checker_context_chars"] = bad
         if bad is None:
-            orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
             assert orch.checker_config.context_chars == 1000
             return
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         assert "checker_context_chars" in capsys.readouterr().err
 
     def test_it_is_recorded_in_the_dry_run_report(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["checker_context_chars"] = 400
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         report = orch.dry_run_report()
         assert report["fingerprints"]["checker_context_chars"] == 400
 
     def test_an_off_checker_records_no_width(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["max_checks_per_field"] = 0
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         report = orch.dry_run_report()
         assert report["fingerprints"]["checker_context_chars"] is None
 
@@ -802,12 +812,12 @@ class TestRunJson:
 
     def _session_meta(self, config_dir, bundle_dir, out_dir, *,
                       context_chars, max_checks_per_field=2):
-        from meltiro.bundle import load_bundle
+        from meltiro.paper import load_paper
         from meltiro.checker import CheckerConfig
         from meltiro.config_bundle import load_config_bundle
         from meltiro.orchestrator import Orchestrator
         orch = Orchestrator(
-            load_config_bundle(config_dir), load_bundle(str(bundle_dir)),
+            load_config_bundle(config_dir), load_paper(str(bundle_dir)),
             out_dir,
             extractor_model="claude-opus-4-8",
             checker_config=CheckerConfig(max_tokens=1024, 
@@ -822,27 +832,27 @@ class TestRunJson:
         orch.prepare_new_session()
         return dict(orch.session.meta)
 
-    def test_the_width_is_recorded(self, config_dir, bundle_minimal_dir,
+    def test_the_width_is_recorded(self, config_dir, paper_minimal_dir,
                                    tmp_path):
         meta = self._session_meta(
-            config_dir, bundle_minimal_dir, tmp_path / "on", context_chars=750)
+            config_dir, paper_minimal_dir, tmp_path / "on", context_chars=750)
         assert meta["checker_context_chars"] == 750
 
-    def test_an_off_checker_records_null(self, config_dir, bundle_minimal_dir,
+    def test_an_off_checker_records_null(self, config_dir, paper_minimal_dir,
                                          tmp_path):
         meta = self._session_meta(
-            config_dir, bundle_minimal_dir, tmp_path / "off",
+            config_dir, paper_minimal_dir, tmp_path / "off",
             context_chars=750, max_checks_per_field=0)
         assert meta["checker_context_chars"] is None
         assert meta["checker_fp"] is None
 
     def test_two_widths_give_two_checker_fps(self, config_dir,
-                                             bundle_minimal_dir, tmp_path):
+                                             paper_minimal_dir, tmp_path):
         wide = self._session_meta(
-            config_dir, bundle_minimal_dir, tmp_path / "wide",
+            config_dir, paper_minimal_dir, tmp_path / "wide",
             context_chars=1000)
         narrow = self._session_meta(
-            config_dir, bundle_minimal_dir, tmp_path / "narrow",
+            config_dir, paper_minimal_dir, tmp_path / "narrow",
             context_chars=0)
         assert wide["checker_fp"] != narrow["checker_fp"]
         # And only the checker moves: the extractor was asked the same thing.

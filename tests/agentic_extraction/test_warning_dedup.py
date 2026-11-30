@@ -39,7 +39,7 @@ def _degraded_stub(session):
     stub.session = session
     stub.study_id = "376"
     stub.template = {"role_fields": {"summary": {"variable": "abstract"}}}
-    stub.bundle = SimpleNamespace(title="A synthetic study", doi="10.0/x")
+    stub.paper = SimpleNamespace(title="A synthetic study", doi="10.0/x")
     stub._identity_degradation_warned = False
     return stub
 

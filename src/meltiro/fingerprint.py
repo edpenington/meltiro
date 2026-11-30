@@ -29,9 +29,9 @@ Orthogonal axes recorded beside the stage fingerprints, for comparing runs:
     versions and source-content hashes.
 
 `run_fingerprint(...)` -> `run_fp` folds the three stage fingerprints and
-`engine_fp` into the whole-run identity. `bundle_fingerprint(...)` ->
-`bundle_fp` names the paper and is folded into nothing: the pair
-(`run_fp`, `bundle_fp`) is what was asked of what.
+`engine_fp` into the whole-run identity. `paper_fingerprint(...)` ->
+`paper_fp` names the paper and is folded into nothing: the pair
+(`run_fp`, `paper_fp`) is what was asked of what.
 
 Supporting hashes: `tool_set_hash`, `field_catalogue_hash`,
 `reference_lists_hash`.
@@ -78,18 +78,9 @@ def canonical_json(payload):
 
 
 def figure_hashes(figures):
-    """`{label: {"sha256", "byte_length"}}` over a paper bundle's cropped
-    figures, in label order.
-
-    `figures` is `{label: png_bytes}` — `PaperBundle.figure_bytes` or the
-    slice of it a message attached. The label is what the manifest declares
-    and what a model cites as `<img>label</img>`.
-
-    One recipe shared by `Session.capture_image_hashes` and
-    `bundle_fingerprint`, over bytes the bundle read once, so the digests a
-    run reports and the digests it fingerprints are the same numbers taken of
-    the same images.
-    """
+    """`{name: {"sha256", "byte_length"}}` over a map of exhibit name ->
+    picture bytes, in name order. Shared by `Session.capture_image_hashes`
+    and `paper_fingerprint`, over bytes the paper read once."""
     return {
         label: {
             "sha256": hashlib.sha256(data).hexdigest(),
@@ -322,7 +313,7 @@ def config_fingerprint(call_identity, prompt_hash, template_hash,
 # Stable sentinel standing in for something that did not exist for this run:
 # a stage that did not run (in the `run_fingerprint` preimage), a checker
 # window that was never opened (in `instrument_fingerprint`), and a paper
-# bundle that supplies no figures (in `bundle_fingerprint`). It matches the
+# with no pictures or no supplements (in `paper_fingerprint`). It matches the
 # `="none"` sentinel the stage fingerprints above use for an absent component,
 # so the whole module speaks one absence word. A present stage fingerprint is
 # always prefixed (`checker_fp:` / `review_fp:`), so this bare token can never
@@ -505,147 +496,63 @@ def engine_fingerprint(meltiro_version, meltiro_source_hash,
     return f"engine_fp:{_sha256(key)}"
 
 
-def bundle_fingerprint(bundle):
-    """Fingerprint the PAPER: which input this run was given.
+def paper_fingerprint(paper):
+    """Fingerprint the PAPER: what every role was given of it.
 
-    Returns the six self-prefixed values a run records, as a dict:
+    Returns the self-prefixed values a run records, as a dict:
 
-      - `text_fp`: SHA-256 of the ARTICLE's `text.md` as the loader decoded
-        it, which is the string every role is shown. Every role is also shown
-        each supplement's prose, which rides in `supplements_fp`: the split is
-        what lets a consumer identify the paper by the article's own text.
-      - `figures_fp`: SHA-256 over the ARTICLE's cropped figures as sorted
-        `(label, sha256-of-bytes)` pairs, so a re-crop, a swapped image or a
-        renamed label all move it. A bundle with no figures folds in the
-        module's `ABSENT_STAGE` sentinel, making "this paper supplies no
-        crops" a hashed fact rather than the digest of an empty payload.
-      - `manifest_fp`: SHA-256 of the canonical JSON of `manifest.json` as
-        the loader parsed it, so an edited title, id, summary or exhibit
-        caption moves it while a reformat or a key reordering does not.
-      - `tables_fp`: SHA-256 over the ARTICLE's table transcriptions as sorted
-        `(label, sha256-of-the-text)` pairs, on `figures_fp`'s terms with the
-        text a role is shown standing where a crop's bytes do, so
-        a re-transcribed cell, a transcription added to an exhibit that had
-        none, or one withdrawn all move it. A bundle transcribing nothing
-        folds in `ABSENT_STAGE`, making "this paper supplies no
-        transcriptions" a hashed fact rather than the digest of an empty
-        payload — and telling that apart from a bundle whose transcriptions
-        happen to hash to nothing.
-      - `supplements_fp`: SHA-256 over the supplementary material as sorted
-        `(name, title, text-digest, exhibit captions, exhibit footnotes,
-        crops, transcriptions)` entries (see `_supplement_payload`), so a
-        supplement arriving, a supplement withdrawn, a re-crop inside one, a
-        re-transcription inside one, or an edit to its prose, its printed
-        title, a caption or a footnote all move it. A bundle carrying none
-        folds in `ABSENT_STAGE`.
-        It is a SEPARATE component rather than a contribution to the four
-        above, and that is the whole point of the shape: `text_fp` and
-        `manifest_fp` stay the ARTICLE's, so a consumer that
-        identifies a paper by them — the screening side does — is untouched
-        by supplementary material landing later, while a consumer that reads
-        the whole bundle sees the addition in `bundle_fp`.
-      - `bundle_fp`: SHA-256 over the five above, joined by `|` in that fixed
-        order, each hashed verbatim as its full self-prefixed string.
+      - `text_fp`: the article's rendition text, which the extractor and
+        reviewer read and every quote is checked against. It moves when the
+        package's article moves and when the installed alteksto renders it
+        differently.
+      - `figures_fp`: the article's pictures as sorted `(name, sha256)`
+        pairs, or `ABSENT_STAGE` for a paper with none.
+      - `sidecar_fp`: `package.json` as canonical JSON: the package id, the
+        identity, the source hashes and the alteksto version that produced
+        the package.
+      - `supplements_fp`: per supplement, its name, title, whether it was
+        converted, a digest of its text and its pictures' digests, or
+        `ABSENT_STAGE` for a paper declaring none. Separate from the
+        article's axes, so supplementary material landing later leaves
+        `text_fp` alone.
+      - `paper_fp`: over the four above, joined by `|` in that order.
 
-    This is folded into NOTHING — not `config_fp`, not `instrument_fp`, not
-    `run_fp`. The paper is the run's INPUT; the pair (`run_fp`, `bundle_fp`)
-    is the whole of what was asked of what.
-
-    Computed from the loaded bundle and from nothing else: every one of these
-    is taken from what `load_bundle` read, so the axes name the material the
-    messages of this run actually carry rather than a second reading of a
-    directory that can move under them. The values go in with the session's
-    first write (`Session.create`, `paper_axes=`) and onto the run-log row.
+    Folded into no other fingerprint: the pair (`run_fp`, `paper_fp`) is
+    what was asked of what. The checker is shown windows into the same text
+    and the same pictures, so these cover it too.
     """
-    # The article's text AS LOADED, which is the string every role is shown.
-    # Hashing the file's raw bytes instead would move the paper's identity —
-    # and refuse a resume — for a change no role can see, because the loader
-    # decodes line endings and the message carries what it decoded.
-    text_fp = "text_fp:" + _sha256(bundle.text)
-
-    # The crops as the bundle read them, which is what the messages carry and
-    # what the session's per-crop digests record (`bundle.read_crops`).
-    pairs = _label_digests(bundle.figure_bytes)
+    text_fp = "text_fp:" + _sha256(paper.text)
+    pairs = _label_digests(paper.figure_bytes)
     figures_fp = "figures_fp:" + _sha256(
         canonical_json(pairs) if pairs else ABSENT_STAGE)
-
-    # The transcriptions, on `figures_fp`'s terms with one difference: a
-    # transcription is digested as the TEXT a role is shown, where a crop is
-    # digested as its bytes. A crop's bytes are the crop; a transcription's
-    # file has surrounding whitespace that no role can observe, so hashing it
-    # would move the paper's identity — and refuse a resume — for a change to
-    # something nobody read.
-    table_pairs = _transcription_digests(bundle.table_text)
-    tables_fp = "tables_fp:" + _sha256(
-        canonical_json(table_pairs) if table_pairs else ABSENT_STAGE)
-
-    # The manifest AS LOADED, which is the document whose captions, footnotes
-    # and identity this run put in front of its roles.
-    manifest_fp = "manifest_fp:" + _sha256(canonical_json(bundle.manifest))
-
+    sidecar_fp = "sidecar_fp:" + _sha256(canonical_json(paper.sidecar))
     supplements_fp = "supplements_fp:" + _sha256(
-        canonical_json(_supplement_payload(bundle))
-        if bundle.supplements else ABSENT_STAGE)
-
-    bundle_fp = "bundle_fp:" + _sha256(
-        f"{text_fp}|{figures_fp}|{manifest_fp}|{tables_fp}"
-        f"|{supplements_fp}")
+        canonical_json(_supplement_payload(paper))
+        if paper.supplements else ABSENT_STAGE)
+    paper_fp = "paper_fp:" + _sha256(
+        f"{text_fp}|{figures_fp}|{sidecar_fp}|{supplements_fp}")
     return {
         "text_fp": text_fp,
         "figures_fp": figures_fp,
-        "manifest_fp": manifest_fp,
-        "tables_fp": tables_fp,
+        "sidecar_fp": sidecar_fp,
         "supplements_fp": supplements_fp,
-        "bundle_fp": bundle_fp,
+        "paper_fp": paper_fp,
     }
 
 
-def _supplement_payload(bundle):
-    """The hashable description of a bundle's supplementary material.
-
-    One entry per supplement, in name order, carrying everything a run is
-    shown out of it: the name and the printed title, a digest of the prose
-    (a digest rather than the prose itself, so the preimage stays a fixed
-    size whatever a supplement runs to), each exhibit's caption and printed
-    footnote, its crops as `figures_fp`'s own (label, digest) pairs, and its
-    transcriptions as `tables_fp`'s.
-
-    `None` for a supplement that prints no prose, which is a different fact
-    from an empty one and hashes differently from it.
-
-    The captions and footnotes are here because `supplements.json` is hashed
-    NOWHERE ELSE. The article's are covered by `manifest_fp`, which digests
-    `manifest.json` whole, and a supplement's declaration has no such
-    wholesale cover — so free prose the extractor and the reviewer are shown,
-    and that says what an exhibit reports, would otherwise move no axis at
-    all. A caption edited from "median" to "mean" tells both roles that read
-    it the exhibit reports something the crop does not, and this is the axis
-    that has to notice.
-    """
-    entries = []
-    for name in sorted(bundle.supplements):
-        supplement = bundle.supplements[name]
-        entries.append({
-            "name": name,
-            "title": supplement.title,
-            "text": (_sha256(supplement.text)
-                     if supplement.text is not None else None),
-            "exhibits": sorted(supplement.exhibits.items()),
-            "exhibit_notes": sorted(supplement.exhibit_notes.items()),
-            "figures": _label_digests(supplement.figure_bytes),
-            "tables": _transcription_digests(supplement.table_text),
-        })
-    return entries
+def _supplement_payload(paper):
+    """One entry per supplement, in declared order. A digest of the text
+    rather than the text, so the preimage stays small; None for no text."""
+    return [{
+        "name": s.name,
+        "title": s.title,
+        "converted": s.converted,
+        "text": _sha256(s.text) if s.text is not None else None,
+        "figures": _label_digests(s.figure_bytes),
+    } for s in paper.supplements.values()]
 
 
 def _label_digests(figures):
-    """Sorted `(label, sha256)` pairs for one map of label -> crop bytes."""
+    """Sorted `(name, sha256)` pairs for one map of name -> picture bytes."""
     return sorted((label, digest["sha256"])
                   for label, digest in figure_hashes(figures).items())
-
-
-def _transcription_digests(markup):
-    """Sorted `(label, sha256-of-the-text)` pairs for one map of
-    label -> transcription text."""
-    return sorted(
-        (label, _sha256(text)) for label, text in markup.items())

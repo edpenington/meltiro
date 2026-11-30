@@ -3,10 +3,10 @@
 
 Six subcommands:
 
-    meltiro extract --config CONFIG_DIR --paper BUNDLE_DIR [--paper ...]
+    meltiro extract --config CONFIG_DIR --paper PACKAGE_DIR [--paper ...]
     meltiro transcript SESSION_DIR --out OUT_FILE
-    meltiro validate-bundle BUNDLE_DIR [BUNDLE_DIR ...]
-    meltiro validate --config CONFIG_DIR EXTRACTION_OUTPUT [--paper BUNDLE_DIR]
+    meltiro validate-package PACKAGE_DIR [PACKAGE_DIR ...]
+    meltiro validate --config CONFIG_DIR EXTRACTION_OUTPUT [--paper PACKAGE_DIR]
                      [--producer llm|human]
     meltiro fingerprint --config CONFIG_DIR
     meltiro render-template --config CONFIG_DIR --view VIEW --out OUT_FILE
@@ -16,7 +16,7 @@ together with the `engine_fp` this tree would record — the version is folded
 into that fingerprint and from there into every run's `run_fp`, so an operator
 reading a run record needs it without opening Python (see `_version_text`).
 
-`extract` runs the agentic loop over one or more paper bundles against a
+`extract` runs the agentic loop over one or more paper packages against a
 config bundle; sessions land under `--out` (default ./runs) at
 `{out}/{study_id}/sessions/...` with the run log at `{out}/run_log.json`.
 
@@ -27,15 +27,10 @@ a session can be re-rendered later, after the renderer improves, without
 paying for the run again. It reads the session only, makes no API call, and
 touches no fingerprint.
 
-`validate-bundle` reports every problem with each paper bundle and exits
-non-zero if any bundle is invalid. Two sources answer, and every problem is
-labelled with which one found it: `[format]` for the paper bundle format's own
-rules, which belong to *alteksto* (github.com/edpenington/alteksto) — it
-specifies the format and is where a bundle is built — and `[meltiro]` for the
-refusals this pipeline adds, which are a problem for running the bundle HERE
-rather than a problem with the bundle. This subcommand is where an operator
-holding a bundle asks both questions without leaving the tool that will
-consume it.
+`validate-package` reports every problem with each paper package and exits
+non-zero if any is invalid. Each problem is labelled `[format]` when
+*alteksto*, which owns the package format, refuses it, and `[meltiro]` when
+this pipeline does.
 
 `render-template` renders the config bundle's extraction template as a
 human-readable Markdown document, in the operational or publication view, to
@@ -47,7 +42,7 @@ Examples:
     meltiro extract --config path/to/config-bundle --paper papers/demo-001 --dry-run
     meltiro extract --config path/to/config-bundle --paper papers/a --paper papers/b
     meltiro transcript runs/demo-001/sessions/20260728_120000_481502_abc123 --out t.md
-    meltiro validate-bundle papers/demo-001
+    meltiro validate-package data/packages/demo-001
     meltiro render-template --config path/to/config-bundle --view operational --out template.md
 """
 
@@ -62,7 +57,6 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
-from meltiro.bundle import bundle_problems, load_bundle
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.diagnostics import DEFAULT_DIAGNOSTICS, DIAGNOSTICS_LEVELS
@@ -70,7 +64,7 @@ from direktoro import (
     is_known_model, is_retired, known_models, model_info,
     resolved_decoding_params, split_decoding_config)
 from meltiro.errors import (
-    AgenticExtractionError, BundleError, ConfigBundleError, RatesConfigError,
+    AgenticExtractionError, ConfigBundleError, PaperError, RatesConfigError,
     ResumeRefused, SessionError)
 from meltiro.orchestrator import (
     DEFAULT_MAX_CHECKS_PER_FIELD,
@@ -78,6 +72,7 @@ from meltiro.orchestrator import (
     DEFAULT_MAX_TOOL_CALLS,
     Orchestrator,
 )
+from meltiro.paper import load_paper, paper_problems
 from meltiro.rates import Rates, cost_with_coverage, parse_rates
 from meltiro.reference_lists import load_reference_list_labels
 from meltiro.render_template import render_template
@@ -156,16 +151,16 @@ def _parse_args(argv=None):
 
     ex = sub.add_parser(
         "extract",
-        help="Run the agentic extraction loop over paper bundle(s).",
+        help="Run the agentic extraction loop over paper package(s).",
         description="Run the agentic extraction loop over one or more paper "
-                    "bundles against a config bundle.",
+                    "packages against a config bundle.",
     )
     ex.add_argument("--config", required=True, metavar="CONFIG_DIR",
                     help="Path to the config bundle directory.")
     ex.add_argument("--paper", required=True, action="append",
-                    metavar="BUNDLE_DIR", dest="paper",
-                    help="Path to a paper bundle directory. Repeatable; each "
-                         "bundle is processed in sequence.")
+                    metavar="PACKAGE_DIR", dest="paper",
+                    help="Path to a paper package directory. Repeatable; "
+                         "each package is processed in sequence.")
     ex.add_argument("--out", default=None, metavar="DIR",
                     help="Run root for sessions + run_log.json "
                          "(default: ./runs). On --dry-run no session is "
@@ -242,23 +237,16 @@ def _parse_args(argv=None):
                          "the session directory.")
 
     vb = sub.add_parser(
-        "validate-bundle",
-        help="Validate one or more paper bundles.",
-        description="Report every problem with each paper bundle; exit 1 if "
-                    "any bundle is invalid. Each problem is labelled with "
-                    "which side found it: [format] for the paper bundle "
-                    "format's own rules, which are alteksto's "
-                    "(github.com/edpenington/alteksto), and [meltiro] for the "
-                    "refusals this pipeline adds — exhibit labels that "
-                    "collapse under the normalisation a citation is resolved "
-                    "by, a supplement title that is not one line, and text "
-                    "that spells a delimiter this engine writes around a "
-                    "paper. A directory the format rejects cannot be read far "
-                    "enough to ask the second question of it, and the report "
-                    "says so where that happens.",
+        "validate-package",
+        help="Validate one or more paper packages.",
+        description="Report every problem with each paper package; exit 1 "
+                    "if any is invalid. [format] marks a problem alteksto "
+                    "finds, [meltiro] one this pipeline refuses: a "
+                    "supplement title that is not one line, or text that "
+                    "spells a delimiter this engine writes around a paper.",
     )
-    vb.add_argument("bundle", nargs="+", metavar="BUNDLE_DIR",
-                    help="Paper bundle directory to validate.")
+    vb.add_argument("package", nargs="+", metavar="PACKAGE_DIR",
+                    help="Paper package directory to validate.")
 
     va = sub.add_parser(
         "validate",
@@ -276,13 +264,12 @@ def _parse_args(argv=None):
                     help="Path to the config bundle directory.")
     va.add_argument("extraction_output", metavar="EXTRACTION_OUTPUT_JSON",
                     help="Path to an extraction_output.json to re-validate.")
-    va.add_argument("--paper", metavar="BUNDLE_DIR",
-                    help="Optional paper bundle; when given, evidence quotes "
+    va.add_argument("--paper", metavar="PACKAGE_DIR",
+                    help="Optional paper package; when given, evidence quotes "
                          "carried by a value are checked verbatim against the "
-                         "paper text and <img> labels are resolved against "
-                         "the bundle's exhibits, the article's and every "
-                         "supplement's. Without it those two verdicts are "
-                         "unreachable and are not reported.")
+                         "paper's text and its supplements', and <img> names "
+                         "against its pictures. Without it those two verdicts "
+                         "are unreachable and are not reported.")
     va.add_argument("--producer", choices=("llm", "human"), default="llm",
                     help="Who produced the values, which decides whether the "
                          "evidence contract is enforced. llm (the default) "
@@ -491,7 +478,7 @@ def _resolve_role_rates(enabled_roles, operator_cards, *, today):
     return cards, report
 
 
-def _build_orchestrator(config, bundle, out_dir, loop_cfg, args):
+def _build_orchestrator(config, paper, out_dir, loop_cfg, args):
     # Numeric overrides use `is not None` so an explicit 0 is honoured; `or`
     # would discard it, which for a cap or a check budget is the difference
     # between "off" and "default".
@@ -778,7 +765,7 @@ def _build_orchestrator(config, bundle, out_dir, loop_cfg, args):
     extractor_sampling, extractor_thinking = blocks["extractor"]
     review_sampling, review_thinking = blocks["review"]
     orch = Orchestrator(
-        config, bundle, out_dir,
+        config, paper, out_dir,
         extractor_model=extractor_model,
         checker_config=checker_config,
         review_model=review_model,
@@ -816,7 +803,7 @@ def _build_orchestrator(config, bundle, out_dir, loop_cfg, args):
     return orch
 
 
-def _announce(bundle, orch):
+def _announce(paper, orch):
     """The study banner and the startup rate report, printed together at the
     last moment before the run.
 
@@ -826,7 +813,7 @@ def _announce(bundle, orch):
     they read as a run that began and then failed, and the operator goes
     looking for a session that was never created.
     """
-    print(f"\n=== Study {bundle.study_id} ===")
+    print(f"\n=== Study {paper.study_id} ===")
     for line in orch.pricing_report:
         print(line)
 
@@ -864,7 +851,7 @@ def _print_run_summary(orch, status):
               "repeats that")
         print("  review from the start; the extraction it reviews is kept:")
         print()
-        print("    meltiro extract --config <config> --paper <bundle> \\")
+        print("    meltiro extract --config <config> --paper <package> \\")
         print(f"      --resume {orch.session.session_dir}")
     elif status == "in_progress":
         # A tool-call-cap PAUSE. The session is genuinely in_progress and its
@@ -878,7 +865,7 @@ def _print_run_summary(orch, status):
         print("  mid-extraction. Raise the cap and resume the same "
               "conversation:")
         print()
-        print("    meltiro extract --config <config> --paper <bundle> \\")
+        print("    meltiro extract --config <config> --paper <package> \\")
         print(f"      --resume {orch.session.session_dir} \\")
         print("      --max-tool-calls 200")
     elif status == "failed_validation":
@@ -1036,7 +1023,7 @@ def _command_status(orch, status):
     return status
 
 
-def _run_one(config, bundle, out_dir, loop_cfg, args):
+def _run_one(config, paper, out_dir, loop_cfg, args):
     """Run one study. Returns the terminal status string, or "error" when the
     run raises or the study finalises in an error state.
 
@@ -1050,10 +1037,10 @@ def _run_one(config, bundle, out_dir, loop_cfg, args):
     session exists and every pre-spend gate has passed — never above a refusal.
     """
     try:
-        orch = _build_orchestrator(config, bundle, out_dir, loop_cfg, args)
+        orch = _build_orchestrator(config, paper, out_dir, loop_cfg, args)
 
         if args.dry_run:
-            print(f"\n=== Study {bundle.study_id} ===")
+            print(f"\n=== Study {paper.study_id} ===")
             # A dry run creates NO session: render the instrument, print it
             # in full, and (only when --out was given) write the report files
             # under {out}/{study}/dry_run/. Nothing to resume or finalise, so
@@ -1063,7 +1050,7 @@ def _run_one(config, bundle, out_dir, loop_cfg, args):
             # nothing"; it must stay keyed on the raw absence of --out, not
             # on the resolved out_dir, which always defaults to ./runs (see
             # _cmd_extract).
-            report_dir = (out_dir / bundle.study_id / "dry_run"
+            report_dir = (out_dir / paper.study_id / "dry_run"
                           if args.out is not None else None)
             orch.dry_run_report(report_dir=report_dir)
             return "dry_run"
@@ -1088,7 +1075,7 @@ def _run_one(config, bundle, out_dir, loop_cfg, args):
             # of it below: which session to resume, and — when there is none —
             # how much in-progress work this run is about to spend past.
             in_progress = Session.in_progress_sessions(
-                bundle.study_id, runs_dir=out_dir)
+                paper.study_id, runs_dir=out_dir)
             candidate = Session.newest_resumable(
                 in_progress, expected_config_fp=expected_config_fp)
             resumed = False
@@ -1118,7 +1105,7 @@ def _run_one(config, bundle, out_dir, loop_cfg, args):
 
         # Every gate that could refuse this run without spending is behind us:
         # the session exists, so from here the run is starting.
-        _announce(bundle, orch)
+        _announce(paper, orch)
         status = orch.run()
     except AgenticExtractionError as e:
         print(f"  ERROR: {e}", file=sys.stderr)
@@ -1127,7 +1114,7 @@ def _run_one(config, bundle, out_dir, loop_cfg, args):
     return _command_status(orch, status)
 
 
-def _resume_one(config, bundle, out_dir, loop_cfg, args):
+def _resume_one(config, paper, out_dir, loop_cfg, args):
     """Resume one study. Returns the terminal status string, or "error" when
     the run raises or finalises in an error state."""
     session_dir = Path(args.resume)
@@ -1146,11 +1133,11 @@ def _resume_one(config, bundle, out_dir, loop_cfg, args):
         sys.exit(2)
     meta = json.loads(meta_path.read_text())
     # Guard against pointing --resume at a session for a different study.
-    if str(meta.get("study_id")) != str(bundle.study_id):
+    if str(meta.get("study_id")) != str(paper.study_id):
         print(
             f"--resume session is for study {meta.get('study_id')!r} but "
-            f"--paper is study {bundle.study_id!r}. Point --paper at the "
-            f"matching bundle.",
+            f"--paper is study {paper.study_id!r}. Point --paper at the "
+            f"matching package.",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -1174,13 +1161,13 @@ def _resume_one(config, bundle, out_dir, loop_cfg, args):
         sys.exit(2)
     out_dir = session_root
 
-    orch = _build_orchestrator(config, bundle, out_dir, loop_cfg, args)
+    orch = _build_orchestrator(config, paper, out_dir, loop_cfg, args)
     try:
         # The resume gates are the last pre-spend refusal on this path, so
         # nothing announces the run until they have passed: a rate report above
         # `Resume refused` describes a run that did not happen.
         orch.resume_session(session_dir)
-        _announce(bundle, orch)
+        _announce(paper, orch)
         status = orch.run()
     except ResumeRefused as e:
         print(f"Resume refused: {e}", file=sys.stderr)
@@ -1242,8 +1229,8 @@ def _out_dir_problem(out_dir):
     return None
 
 
-def _without_duplicate_studies(bundles):
-    """`bundles` with any repeated study id dropped, saying which and why.
+def _without_duplicate_studies(papers):
+    """`papers` with any repeated study id dropped, saying which and why.
 
     Keyed on the STUDY ID rather than on the path: two different directories
     holding one study are the same run, and it is the id that decides where
@@ -1251,14 +1238,14 @@ def _without_duplicate_studies(bundles):
     """
     seen = {}
     kept = []
-    for bundle in bundles:
-        first = seen.get(bundle.study_id)
+    for paper in papers:
+        first = seen.get(paper.study_id)
         if first is not None:
-            print(f"skipping duplicate --paper {bundle.root}: study "
-                  f"{bundle.study_id} is already being run from {first}.")
+            print(f"skipping duplicate --paper {paper.root}: study "
+                  f"{paper.study_id} is already being run from {first}.")
             continue
-        seen[bundle.study_id] = bundle.root
-        kept.append(bundle)
+        seen[paper.study_id] = paper.root
+        kept.append(paper)
     return kept
 
 
@@ -1300,13 +1287,13 @@ def _cmd_extract(args):
             print(problem, file=sys.stderr)
             return 1
 
-    # Load + validate every bundle up front so a bad bundle fails loudly
+    # Load + validate every package up front so a bad one fails loudly
     # before any run starts.
-    bundles = []
+    papers = []
     for paper_dir in args.paper:
         try:
-            bundles.append(load_bundle(paper_dir))
-        except BundleError as e:
+            papers.append(load_paper(paper_dir))
+        except PaperError as e:
             print(str(e), file=sys.stderr)
             return 1
 
@@ -1316,7 +1303,7 @@ def _cmd_extract(args):
     # cannot tell apart; and the second run would pass over the first's session
     # as in-progress work. The duplicate is skipped and said so, rather than
     # refused: the invocation is answerable as written.
-    bundles = _without_duplicate_studies(bundles)
+    papers = _without_duplicate_studies(papers)
 
     # Exit nonzero (1) when a study raises, finalises in status "error", or
     # pauses on a provider-account refusal; every other outcome exits 0. A
@@ -1329,12 +1316,12 @@ def _cmd_extract(args):
     # `_command_status`). (Usage and resume-refusal errors exit 2, handled in
     # _resume_one / _cmd_extract argument checks.)
     if args.resume:
-        status = _resume_one(config, bundles[0], out_dir, loop_cfg, args)
+        status = _resume_one(config, papers[0], out_dir, loop_cfg, args)
         return 1 if status in _FAILED_COMMAND_STATUSES else 0
 
     statuses = [
-        _run_one(config, bundle, out_dir, loop_cfg, args)
-        for bundle in bundles
+        _run_one(config, paper, out_dir, loop_cfg, args)
+        for paper in papers
     ]
     return 1 if any(s in _FAILED_COMMAND_STATUSES for s in statuses) else 0
 
@@ -1369,38 +1356,22 @@ def _cmd_transcript(args):
 
 
 # ---------------------------------------------------------------------------
-# validate-bundle
+# validate-package
 # ---------------------------------------------------------------------------
 
-def _cmd_validate_bundle(args):
-    """Report every problem with each bundle: the format's, then this
-    consumer's.
-
-    The format's verdict comes first and in full, because a directory that is
-    not a bundle cannot be read far enough to ask anything else of it. Where
-    it is one, the checks meltiro adds run too — a pair of labels that
-    collapse under the normalisation a citation is resolved by, a supplement
-    title that is not one line, and text that spells a delimiter this engine
-    writes (see `bundle.consumer_problems`) — because an operator holding a
-    bundle wants both answers here rather than one here and one at the start
-    of a run.
-
-    Each is labelled with where it comes from. A problem the format reports is
-    a problem for every consumer; a problem reported here is this pipeline
-    refusing to run a directory another tool may accept.
-    """
+def _cmd_validate_package(args):
+    """Report every problem with each package, each labelled with the side
+    that found it: `format` (alteksto) or `meltiro` (see
+    `paper.consumer_problems`)."""
     any_invalid = False
-    for path in args.bundle:
-        problems = bundle_problems(path)
+    for path in args.package:
+        problems = paper_problems(path)
         if problems:
             any_invalid = True
             print(f"INVALID: {path}")
             for source, problem in problems:
                 print(f"  - [{source}] {problem}")
             if all(source == "format" for source, _ in problems):
-                # Said rather than implied: a directory the format rejects
-                # cannot be read far enough to ask this pipeline's own three
-                # questions of it, so silence here is not a clean bill.
                 print("  (this pipeline's own checks did not run: fix the "
                       "format problems above and validate again)")
         else:
@@ -1417,7 +1388,7 @@ def _cmd_validate(args):
 
     Thin wrapper over validators.validate_extraction_output: loads the config
     bundle + template, reads the extraction output, optionally loads a paper
-    bundle for quote checking, and reports every field failure. Exits 1 when
+    package for quote checking, and reports every field failure. Exits 1 when
     any field value fails.
 
     Two switches decide what is in scope, and the verdict says which of them
@@ -1447,17 +1418,14 @@ def _cmd_validate(args):
     image_labels = None
     if args.paper:
         try:
-            bundle = load_bundle(args.paper)
-        except BundleError as e:
+            paper = load_paper(args.paper)
+        except PaperError as e:
             print(str(e), file=sys.stderr)
             return 1
-        paper_text = bundle.text
-        # The labels a RUN admits: every crop in the bundle, article and
-        # supplements, under the key a citation is resolved by
-        # (`PaperBundle.citable_labels`, which the orchestrator builds its
-        # dispatcher's set from). A narrower set here reports an extraction a
-        # run wrote, and accepted, as invalid.
-        image_labels = bundle.citable_labels()
+        # What a RUN checks against, so an extraction a run accepted is not
+        # reported invalid here.
+        paper_text = paper.quote_text
+        image_labels = paper.citable_labels()
 
     template = load_template(config.template_path)
     failures, warnings = validate_extraction_output(
@@ -1487,13 +1455,12 @@ def _cmd_validate(args):
             "the template's own flag")
     if paper_text is not None:
         checked.append(
-            "evidence quotes, verbatim against the paper text, and <img> "
-            "labels against the bundle's exhibits, the article's and every "
-            "supplement's")
+            "evidence quotes, verbatim against the paper's text and its "
+            "supplements', and <img> names against its pictures")
     else:
         not_checked.append(
             "whether the evidence quoted is really in the paper: pass "
-            "--paper to check quotes and figure labels against the bundle")
+            "--paper to check quotes and figure names against the package")
     print("OK: no field value failed the checks that ran.")
     for line in checked:
         print(f"  checked: {line}")
@@ -1614,8 +1581,8 @@ def _cmd_render_template(args):
 def main(argv=None):
     load_dotenv()
     args = _parse_args(argv)
-    if args.command == "validate-bundle":
-        return sys.exit(_cmd_validate_bundle(args))
+    if args.command == "validate-package":
+        return sys.exit(_cmd_validate_package(args))
     if args.command == "validate":
         return sys.exit(_cmd_validate(args))
     if args.command == "fingerprint":

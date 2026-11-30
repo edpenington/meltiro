@@ -41,20 +41,11 @@ jobs:
             pyproject.toml
             requirements/sisters.txt
 
-      # Two public sister packages, neither on an index, so both have to be
-      # named: alteksto owns the paper bundle format meltiro reads, direktoro
-      # is the provider layer. They are named by TAG, in one file shared with
-      # local development, so a green run here was green against the same two
-      # releases a developer ran against. A name without a tag resolves a
-      # default branch's tip, which makes a job's verdict a statement about
-      # that repo's morning rather than about the commit under test — and
-      # alteksto validates a manifest against exactly its release's schema
-      # version (checked against the pinned 0.3.0: `SCHEMA_VERSION` in its
-      # `bundle.py`), so a moving tip is enough to refuse every fixture here.
-      #
-      # The floors in pyproject.toml stay floors: they are what a consumer
-      # installing meltiro must have, which is a different question from what
-      # this run was tested against.
+      # Two sister packages, neither on an index, so both have to be named:
+      # alteksto owns the paper package format meltiro reads, direktoro is the
+      # provider layer. They are named by tag (alteksto by commit until it
+      # tags a release) in one file shared with local development, so a green
+      # run here was green against what a developer ran against.
       - name: Install the sister packages (alteksto, direktoro)
         run: pip install -r requirements/sisters.txt
 
@@ -74,20 +65,20 @@ jobs:
         run: |
           meltiro extract \
             --config tests/fixtures/config_synthetic \
-            --paper tests/fixtures/bundle_minimal \
+            --paper tests/fixtures/packages/demo-001 \
             --out "$RUNNER_TEMP/m_smoke" \
             --dry-run
 
       - name: Smoke (the read-only subcommands)
         run: |
           meltiro fingerprint --config tests/fixtures/config_synthetic > /dev/null
-          meltiro validate-bundle tests/fixtures/bundle_minimal
+          meltiro validate-package tests/fixtures/packages/demo-001
           meltiro render-template --config tests/fixtures/config_synthetic \
             --view publication --out "$RUNNER_TEMP/template.md"
 
   no-direktoro-import:
     # meltiro promises that its LIBRARY surface imports with direktoro absent:
-    # a consumer that only reads bundles — parse the YAML, compare hashes,
+    # a consumer that only reads packages — parse the YAML, compare hashes,
     # verify a pin — installs the wheel --no-deps and gets a working package.
     # tests/test_config_bundle_without_direktoro.py checks this by poisoning
     # sys.modules; this checks it for real, against a built wheel in an
@@ -104,42 +95,27 @@ jobs:
       - run: pip install build
       - run: python -m build --wheel
       # --no-deps, then the dependencies that ARE needed at import time
-      # (meltiro.bundle imports alteksto; meltiro.reference_lists imports
+      # (meltiro.paper imports alteksto; meltiro.reference_lists imports
       # yaml; meltiro.cli imports dotenv). direktoro, anthropic and openai are
       # all left out — direktoro's absence is the whole point of this job, so
-      # ONE line of the pin file is installed rather than the file, and it is
-      # read from the file so this job cannot end up on a different alteksto
-      # from every other. alteksto brings nothing with it: its format contract
-      # is stdlib-only, which the step below asserts off its own metadata
-      # rather than taking on trust.
+      # ONE line of the pin file is installed rather than the file, read from
+      # the file so this job cannot end up on a different alteksto from every
+      # other, with alteksto's own dependencies.
       - run: |
           pip install --no-deps dist/*.whl
           pip install pyyaml python-dotenv
-          pip install --no-deps "$(grep '^alteksto' requirements/sisters.txt)"
+          pip install "$(grep '^alteksto' requirements/sisters.txt)"
       - name: Import and use the library with direktoro absent
         run: |
           python - <<'PY'
           import importlib.util as u
           for absent in ("direktoro", "anthropic", "openai"):
               assert u.find_spec(absent) is None, f"{absent} unexpectedly installed"
-          # And the sentence above about alteksto bringing nothing with it,
-          # asked of the package rather than of this environment: the install
-          # step passes --no-deps, so nothing here could be present to find.
-          # The metadata is where the claim lives — every requirement alteksto
-          # declares sits behind an extra, so a plain `pip install alteksto`
-          # pulls none of them.
-          import importlib.metadata as md
-          attached = [r for r in (md.requires("alteksto") or [])
-                      if 'extra ==' not in r.partition(";")[2]]
-          assert not attached, (
-              f"alteksto declares {attached} outside an extra, so installing it "
-              f"pulls dependencies; meltiro depends on its format contract "
-              f"weighing nothing")
           import sys
           import meltiro
           assert "direktoro" not in sys.modules, "importing meltiro pulled direktoro"
-          from meltiro import (ConfigBundle, PaperBundle, RUN_STATUSES,
-                               load_bundle, load_config_bundle, validate_value)
+          from meltiro import (ConfigBundle, Paper, RUN_STATUSES,
+                               load_config_bundle, load_paper, validate_value)
           # The whole advertised surface must resolve here: every name in
           # __all__ is part of the contract a --no-deps consumer installs for,
           # so a name that needed the provider layer would break it.

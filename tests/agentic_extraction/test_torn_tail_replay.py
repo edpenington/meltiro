@@ -22,7 +22,7 @@ import json
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
@@ -34,7 +34,7 @@ EXTRACTOR = "claude-opus-4-8"
 
 def _orch(config_dir, bundle_dir, out_dir, *, cap=50):
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(max_tokens=1024,
                                      checker_model="claude-sonnet-4-6"),
@@ -72,9 +72,9 @@ class TestTheReprompotEventGoesOutWithItsTurn:
             "the window in which a kill leaves an unsendable conversation")
 
     def test_a_text_only_turn_logs_both_sides_in_order(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         from types import SimpleNamespace
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         orch.prepare_new_session()
         orch._adapter_for_role = lambda role: object()
         orch._call_extractor = lambda a, t: SimpleNamespace(
@@ -121,10 +121,10 @@ class TestATornTailReplaysCleanly:
         session.tool_calls_path.write_text("\n".join(kept) + "\n")
 
     def test_a_log_torn_after_assistant_text_ends_on_a_user_message(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         out = tmp_path / "runs"
         session = self._paused_after_two_text_turns(
-            config_dir, bundle_minimal_dir, out)
+            config_dir, paper_minimal_dir, out)
         capsys.readouterr()
         # Tear the log at exactly the window this is about: the assistant side
         # of a turn is on disk and its re-prompt never got there.
@@ -140,11 +140,11 @@ class TestATornTailReplaysCleanly:
         assert replayed == []
 
     def test_a_later_tear_keeps_the_completed_turns_before_it(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         from meltiro.session import Session
         out = tmp_path / "runs"
         session = self._paused_after_two_text_turns(
-            config_dir, bundle_minimal_dir, out)
+            config_dir, paper_minimal_dir, out)
         capsys.readouterr()
 
         # Keep turn 1 whole and tear turn 2 in the window.
@@ -169,13 +169,13 @@ class TestATornTailReplaysCleanly:
         assert replayed[-1]["content"][0]["type"] == "text"
 
     def test_an_untorn_log_replays_every_turn(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # The pair: the drop is keyed on a MISSING user side, so a complete
         # log loses nothing.
         from meltiro.session import Session
         out = tmp_path / "runs"
         session = self._paused_after_two_text_turns(
-            config_dir, bundle_minimal_dir, out)
+            config_dir, paper_minimal_dir, out)
         capsys.readouterr()
         replayed = Session(session.session_dir,
                            dict(session.meta)).replay_messages()

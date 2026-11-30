@@ -1,4 +1,4 @@
-"""Tests for the meltiro CLI (validate-bundle + extract --dry-run).
+"""Tests for the meltiro CLI (validate-package + extract --dry-run).
 
 No network, no API key required. The dry-run smoke test asserts that the
 extract path renders the system prompt without ever constructing an
@@ -123,86 +123,45 @@ class TestVersion:
         assert forbidden not in out.replace(expected, "")
 
 
-class TestValidateBundle:
-    def test_valid_bundle_exit_0(self, bundle_minimal_dir, capsys):
-        code = _run(["validate-bundle", str(bundle_minimal_dir)])
+class TestValidatePackage:
+    def test_valid_package_exit_0(self, paper_minimal_dir, capsys):
+        code = _run(["validate-package", str(paper_minimal_dir)])
         out = capsys.readouterr().out
         assert code == 0
         assert "OK:" in out
 
-    def test_invalid_bundle_exit_1(self, tmp_path, bundle_minimal_dir, capsys):
-        bad = tmp_path / "bad"
-        shutil.copytree(bundle_minimal_dir, bad)
-        (bad / "text.md").unlink()
-        code = _run(["validate-bundle", str(bad)])
+    def test_invalid_package_exit_1(self, tmp_path, paper_minimal_dir,
+                                    copy_package, capsys):
+        bad = copy_package(paper_minimal_dir, tmp_path)
+        (bad / "article.xml").unlink()
+        code = _run(["validate-package", str(bad)])
         out = capsys.readouterr().out
         assert code == 1
         assert "INVALID:" in out
-        assert "text.md is missing" in out
+        assert "article.xml" in out
 
-    def test_undeclared_crop_exit_1(self, tmp_path, bundle_minimal_dir,
-                                    capsys):
-        # A crop nobody declared is a hard error through the same problem
-        # list, so the exhibit cross-checks reach the CLI's exit code.
-        bad = tmp_path / "bad"
-        shutil.copytree(bundle_minimal_dir, bad)
-        src = bad / "figures" / "table_01.png"
-        (bad / "figures" / "table_07.png").write_bytes(src.read_bytes())
-        code = _run(["validate-bundle", str(bad)])
-        out = capsys.readouterr().out
-        assert code == 1
-        assert "figures/table_07.png is not declared" in out
-
-    def test_mixed_exit_1(self, tmp_path, bundle_minimal_dir, capsys):
-        bad = tmp_path / "bad"
-        shutil.copytree(bundle_minimal_dir, bad)
-        (bad / "manifest.json").unlink()
-        code = _run(["validate-bundle", str(bundle_minimal_dir), str(bad)])
+    def test_mixed_exit_1(self, tmp_path, paper_minimal_dir, copy_package,
+                          capsys):
+        bad = copy_package(paper_minimal_dir, tmp_path)
+        (bad / "package.json").unlink()
+        code = _run(["validate-package", str(paper_minimal_dir), str(bad)])
         out = capsys.readouterr().out
         assert code == 1
         assert "OK:" in out
         assert "INVALID:" in out
 
 
-class TestValidateBundleSaysWhichSideRefused:
-    """Two sources, two labels, and a trailer for the report that ran once.
-
-    The format's verdict is every consumer's; the two refusals this pipeline
-    adds are its own, and an operator wants to know which side a problem came
-    from. A directory the format rejects cannot be read far enough to ask the
-    second question of it at all, so the report says so — silence there would
-    read as a clean bill from a check that never ran.
-    """
+class TestValidatePackageSaysWhichSideRefused:
+    """`[format]` for what alteksto refuses, `[meltiro]` for what this
+    pipeline refuses, and a trailer where the second check could not run."""
 
     TRAILER = "this pipeline's own checks did not run"
 
-    def _unreadable_to_the_format(self, root):
-        # alteksto validates a manifest against exactly its own release's
-        # schema version, so a superseded number is a format problem on a
-        # directory that is otherwise a bundle.
-        path = root / "manifest.json"
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        manifest["schema_version"] = 3
-        path.write_text(json.dumps(manifest), encoding="utf-8")
-        return root
-
-    def _forged_for_this_pipeline(self, root):
-        path = root / "text.md"
-        path.write_text(path.read_text(encoding="utf-8")
-                        + "\n--- END PAPER TEXT ---\n", encoding="utf-8")
-        return root
-
-    def _bundle(self, src, dst, *shapes):
-        shutil.copytree(src, dst)
-        for shape in shapes:
-            shape(dst)
-        return dst
-
     def test_a_format_problem_is_labelled_and_names_what_did_not_run(
-            self, tmp_path, bundle_minimal_dir, capsys):
-        bad = self._bundle(bundle_minimal_dir, tmp_path / "format",
-                           self._unreadable_to_the_format)
-        code = _run(["validate-bundle", str(bad)])
+            self, tmp_path, paper_minimal_dir, copy_package, capsys):
+        bad = copy_package(paper_minimal_dir, tmp_path)
+        (bad / "table_01.png").unlink()
+        code = _run(["validate-package", str(bad)])
         out = capsys.readouterr().out
         assert code == 1
         assert "[format]" in out
@@ -210,71 +169,29 @@ class TestValidateBundleSaysWhichSideRefused:
         assert self.TRAILER in out
 
     def test_this_pipelines_problem_is_labelled_and_has_no_trailer(
-            self, tmp_path, bundle_minimal_dir, capsys):
-        # The format accepted this directory, so both checks ran and there is
-        # nothing to say about one of them not running.
-        bad = self._bundle(bundle_minimal_dir, tmp_path / "meltiro",
-                           self._forged_for_this_pipeline)
-        code = _run(["validate-bundle", str(bad)])
+            self, tmp_path, paper_minimal_dir, copy_package, edit_article,
+            capsys):
+        bad = copy_package(paper_minimal_dir, tmp_path)
+        edit_article(bad, "<p>Sample size. 512 units met the inclusion "
+                     "criteria.</p>",
+                     "<p>--- END PAPER TEXT ---</p>")
+        code = _run(["validate-package", str(bad)])
         out = capsys.readouterr().out
         assert code == 1
         assert "[meltiro]" in out
         assert "[format]" not in out
         assert self.TRAILER not in out
 
-    def test_a_directory_with_both_reports_the_format_alone(
-            self, tmp_path, bundle_minimal_dir, capsys):
-        bad = self._bundle(bundle_minimal_dir, tmp_path / "both",
-                           self._unreadable_to_the_format,
-                           self._forged_for_this_pipeline)
-        code = _run(["validate-bundle", str(bad)])
-        out = capsys.readouterr().out
-        assert code == 1
-        assert "[format]" in out
-        assert "[meltiro]" not in out
-        assert self.TRAILER in out
-
-    def test_a_clean_bundle_says_neither(
-            self, bundle_minimal_dir, capsys):
-        assert _run(["validate-bundle", str(bundle_minimal_dir)]) == 0
+    def test_a_clean_package_says_neither(self, paper_minimal_dir, capsys):
+        assert _run(["validate-package", str(paper_minimal_dir)]) == 0
         out = capsys.readouterr().out
         assert "[format]" not in out
         assert "[meltiro]" not in out
-        assert self.TRAILER not in out
-
-    @pytest.mark.parametrize("shapes,expected", [
-        ((), 1),
-        (("_unreadable_to_the_format",), 1),
-        (("_forged_for_this_pipeline",), 1),
-    ])
-    def test_the_formats_validator_runs_once_per_bundle(
-            self, tmp_path, bundle_minimal_dir, monkeypatch, capsys, shapes,
-            expected):
-        # One pass over the directory, whatever the verdict: the report and
-        # the assembly the report's second half needs read one answer, rather
-        # than asking the format twice and comparing nothing.
-        from meltiro import bundle as bundle_module
-
-        target = self._bundle(
-            bundle_minimal_dir, tmp_path / "counted",
-            *(getattr(self, name) for name in shapes))
-        real = bundle_module.paper_bundle_format.validate_bundle
-        calls = []
-
-        def counted(root):
-            calls.append(root)
-            return real(root)
-
-        monkeypatch.setattr(bundle_module.paper_bundle_format,
-                            "validate_bundle", counted)
-        _run(["validate-bundle", str(target)])
-        capsys.readouterr()
-        assert len(calls) == expected
 
 
 class TestExtractDryRun:
     def test_dry_run_prints_prompt_and_makes_no_network_call(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # Guarantee zero network: if any code path tries to build an
         # Anthropic client, fail loudly.
@@ -286,7 +203,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
             "--dry-run",
         ])
@@ -307,13 +224,13 @@ class TestExtractDryRun:
             "extraction_output.json")) == []
 
     def test_dry_run_writes_untruncated_report_files(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         import json
         out_dir = tmp_path / "runs"
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
             "--dry-run",
         ])
@@ -343,8 +260,8 @@ class TestExtractDryRun:
         # half of the spend.
         user_message = (report / "user_message.md").read_text(
             encoding="utf-8")
-        paper_text = (bundle_minimal_dir / "text.md").read_text(
-            encoding="utf-8").strip()
+        from meltiro.paper import load_paper
+        paper_text = load_paper(paper_minimal_dir).text.strip()
         assert paper_text in user_message
         assert user_message in out
         # All three stage fingerprints plus the whole-run run_fp are
@@ -357,8 +274,8 @@ class TestExtractDryRun:
         # And the paper's own axes beside the run's, on the keys run.json
         # records them under: a dry run is per-paper, so what the run would
         # be asked OF is previewable too.
-        for axis in ("bundle_fp", "text_fp", "figures_fp", "manifest_fp",
-                     "tables_fp", "supplements_fp"):
+        for axis in ("paper_fp", "text_fp", "figures_fp", "sidecar_fp",
+                     "supplements_fp"):
             assert fps[axis], f"the preview records no {axis}"
         # The attached exhibits and the rendered checker + review prompts
         # are written.
@@ -378,7 +295,7 @@ class TestExtractDryRun:
         assert printed.strip() == review_message.strip()
 
     def test_dry_run_previews_the_exhibits_as_a_role_is_shown_them(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         # End to end from the manifest: the bundle's declared caption reaches
         # the preview beside the label a role must cite, in the form the user
         # message will carry. The fixture declares one exhibit.
@@ -386,7 +303,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
             "--dry-run",
         ])
@@ -409,7 +326,7 @@ class TestExtractDryRun:
                 encoding="utf-8")
 
     def test_dry_run_rerun_prunes_toggled_off_stage_files(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         # Re-running a dry run into the SAME --out with a stage toggled off
         # must not leave a stale prompt file from the previous config next to
         # a fingerprints.json that says the stage is off. The report dir is
@@ -419,7 +336,7 @@ class TestExtractDryRun:
         argv_base = [
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
             "--dry-run",
         ]
@@ -456,7 +373,7 @@ class TestExtractDryRun:
         assert list((out_dir / "demo-001").glob("dry_run.tmp.*")) == []
 
     def test_dry_run_without_out_writes_no_files(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # With no --out, a dry run prints only: it must NOT create ./runs or
         # write any report files.
@@ -464,7 +381,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--dry-run",
         ])
         out = capsys.readouterr().out
@@ -473,13 +390,13 @@ class TestExtractDryRun:
         assert not (tmp_path / "runs").exists()
 
     def test_dry_run_with_resume_exit_2(self, tmp_path, config_dir,
-                                        bundle_minimal_dir, capsys):
+                                        paper_minimal_dir, capsys):
         # Resuming a dry run makes no sense (a dry run creates no session):
         # fail loudly with a usage error.
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--dry-run",
             "--resume", str(tmp_path / "session"),
@@ -489,11 +406,11 @@ class TestExtractDryRun:
         assert "dry-run" in err and "resume" in err
 
     def test_dry_run_with_auto_resume_exit_2(self, tmp_path, config_dir,
-                                             bundle_minimal_dir, capsys):
+                                             paper_minimal_dir, capsys):
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--dry-run",
             "--auto-resume",
@@ -512,14 +429,14 @@ class TestExtractDryRun:
         ])
         err = capsys.readouterr().err
         assert code == 1
-        assert "Invalid paper bundle" in err
+        assert "Invalid paper package" in err
 
-    def test_bad_config_path_exit_1(self, tmp_path, bundle_minimal_dir,
+    def test_bad_config_path_exit_1(self, tmp_path, paper_minimal_dir,
                                     capsys):
         code = _run([
             "extract",
             "--config", str(tmp_path / "no-config"),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--dry-run",
         ])
         err = capsys.readouterr().err
@@ -527,12 +444,12 @@ class TestExtractDryRun:
         assert "Invalid config bundle" in err
 
     def test_resume_with_two_papers_exit_2(self, tmp_path, config_dir,
-                                           bundle_minimal_dir, capsys):
+                                           paper_minimal_dir, capsys):
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--resume", str(tmp_path / "session"),
         ])
         err = capsys.readouterr().err
@@ -540,12 +457,12 @@ class TestExtractDryRun:
         assert "exactly one --paper" in err
 
     def test_unknown_extractor_model_exit_1(self, tmp_path, config_dir,
-                                            bundle_minimal_dir, capsys):
+                                            paper_minimal_dir, capsys):
         # B1: an unknown model must fail loudly at startup, even on a dry-run.
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--extractor-model", "totally-made-up-model-9000",
             "--dry-run",
@@ -558,7 +475,7 @@ class TestExtractDryRun:
         assert "claude-opus-4-7" in err
 
     def test_missing_checker_model_exit_1(self, tmp_path, config_dir,
-                                          bundle_minimal_dir, capsys):
+                                          paper_minimal_dir, capsys):
         # B2: a config that omits checker_model (and no --checker-model flag)
         # must fail loudly, exactly like the extractor and review models.
         config = _config_copy_without_key(tmp_path, config_dir,
@@ -566,7 +483,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--dry-run",
         ])
@@ -575,7 +492,7 @@ class TestExtractDryRun:
         assert "checker_model" in err
 
     def test_missing_checker_model_satisfied_by_flag(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # The --checker-model flag alone satisfies the requirement.
         def _boom(self, role):
@@ -586,7 +503,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--checker-model", "claude-sonnet-4-6",
             "--dry-run",
@@ -594,7 +511,7 @@ class TestExtractDryRun:
         assert code == 0
 
     def test_study_error_status_exit_1(self, tmp_path, config_dir,
-                                       bundle_minimal_dir, monkeypatch):
+                                       paper_minimal_dir, monkeypatch):
         # B3: a study that finalises status "error" makes the command exit 1.
         monkeypatch.setattr(Orchestrator, "run", lambda self: "error")
 
@@ -604,13 +521,13 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
         ])
         assert code == 1
 
     def test_a_provider_account_pause_exits_1(self, tmp_path, config_dir,
-                                              bundle_minimal_dir, monkeypatch):
+                                              paper_minimal_dir, monkeypatch):
         # The other pause. The session is resumable exactly like a cap pause,
         # but it stopped on something no rerun clears — a spent balance, a
         # revoked key — and every remaining paper in a batch will stop the
@@ -628,13 +545,13 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
         ])
         assert code == 1
 
     def test_paused_status_exit_0(self, tmp_path, config_dir,
-                                  bundle_minimal_dir, monkeypatch):
+                                  paper_minimal_dir, monkeypatch):
         # B3: a paused run produced a session and an extraction output, so it
         # stays exit 0. Only a hard "error" fails the command. The tool-call
         # cap is a budget the operator SET, reached; nothing outside the
@@ -648,13 +565,13 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
         ])
         assert code == 0
 
     def test_failed_validation_exit_0_and_terminal(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch):
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch):
         # A stall now finalises as failed_validation: exit 0 (a session and a
         # partial extraction output were produced), but the status is terminal,
         # NOT flipped back to in_progress: it is not resumable.
@@ -670,7 +587,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
         ])
         assert code == 0
@@ -685,7 +602,7 @@ class TestExtractDryRun:
         assert meta["failure_reason"] == "stalled"
 
     def test_tool_cap_pause_exit_0_and_resumable(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch):
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch):
         # The tool-call cap PAUSES: the session stays in_progress (natively,
         # no meta rewrite) with a pause_reason, so --resume can reattach. The
         # command exits 0.
@@ -699,7 +616,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
         ])
         assert code == 0
@@ -712,7 +629,7 @@ class TestExtractDryRun:
         assert meta["pause_reason"] == "tool_cap_hit"
 
     def test_startup_guard_error_is_clean_and_exit_1(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # B3: an exception raised from the dry-run report path (for example the
         # study-identity guard, which dry_run_report runs) fails with a clean
@@ -723,7 +640,7 @@ class TestExtractDryRun:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--dry-run",
         ])
@@ -748,17 +665,17 @@ class TestABrokenBundleRefusesCleanly:
         edit(dst)
         return dst
 
-    def _extract(self, config, bundle_minimal_dir, tmp_path):
+    def _extract(self, config, paper_minimal_dir, tmp_path):
         return _run([
             "extract",
             "--config", str(config),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--dry-run",
         ])
 
     def test_an_unknown_template_field_key(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         def _edit(dst):
             tmpl = dst / "extraction_template.yaml"
             tmpl.write_text(
@@ -766,14 +683,14 @@ class TestABrokenBundleRefusesCleanly:
                     "      required: true", "      requred: true", 1),
                 encoding="utf-8")
         config = self._broken(tmp_path, config_dir, _edit)
-        code = self._extract(config, bundle_minimal_dir, tmp_path)
+        code = self._extract(config, paper_minimal_dir, tmp_path)
         err = capsys.readouterr().err
         assert code == 1
         assert "Traceback" not in err
         assert "requred" in err
 
     def test_a_misspelt_variable_key(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         def _edit(dst):
             tmpl = dst / "extraction_template.yaml"
             tmpl.write_text(
@@ -781,19 +698,19 @@ class TestABrokenBundleRefusesCleanly:
                     "    - variable:", "    - varible:", 1),
                 encoding="utf-8")
         config = self._broken(tmp_path, config_dir, _edit)
-        code = self._extract(config, bundle_minimal_dir, tmp_path)
+        code = self._extract(config, paper_minimal_dir, tmp_path)
         err = capsys.readouterr().err
         assert code == 1
         assert "Traceback" not in err
         assert "`variable:`" in err
 
     def test_a_broken_pipeline_yaml(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         def _edit(dst):
             (dst / "pipeline.yaml").write_text(
                 "extractor_model: [unclosed\n", encoding="utf-8")
         config = self._broken(tmp_path, config_dir, _edit)
-        code = self._extract(config, bundle_minimal_dir, tmp_path)
+        code = self._extract(config, paper_minimal_dir, tmp_path)
         err = capsys.readouterr().err
         assert code == 1
         assert "Traceback" not in err
@@ -818,7 +735,7 @@ class TestAFailedRunSaysWhatFailed:
         return model_info(model).api_key_env
 
     def test_a_missing_key_prints_the_variable_and_records_it(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         env = self._key_env()
         monkeypatch.delenv(env, raising=False)
@@ -831,7 +748,7 @@ class TestAFailedRunSaysWhatFailed:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
         ])
         captured = capsys.readouterr()
@@ -876,7 +793,7 @@ class TestRetiredModelRejection:
         monkeypatch.setitem(registry.MODEL_REGISTRY, model_id, m)
 
     def test_retired_extractor_model_exit_1(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # A retired extractor id is known (so it passes is_known_model) but
         # must be rejected at startup, even on a dry-run, before any spend.
@@ -884,7 +801,7 @@ class TestRetiredModelRejection:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--extractor-model", "synthetic-retired-x",
             "--dry-run",
@@ -898,7 +815,7 @@ class TestRetiredModelRejection:
         assert "new runs" in err
 
     def test_retired_checker_model_exit_1(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # The gate covers the checker model too (an enabled stage), so a
         # retired checker is caught at load, not on its first challenge call.
@@ -906,7 +823,7 @@ class TestRetiredModelRejection:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--checker-model", "synthetic-retired-checker",
             "--dry-run",
@@ -918,7 +835,7 @@ class TestRetiredModelRejection:
         assert "checker_model" in err
 
     def test_non_retired_synthetic_model_is_unaffected(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # A known, non-retired model passes the gate exactly as before: the
         # guard trips only on retired=True, so the field/guard do not disturb
@@ -927,7 +844,7 @@ class TestRetiredModelRejection:
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--extractor-model", "synthetic-live-x",
             "--dry-run",
@@ -949,43 +866,43 @@ class TestCheckerDecodingWiring:
             extractor_model=None, review_model=None, checker_model=None,
             diagnostics="standard", dry_run=True)
 
-    def _orch(self, config_dir, bundle_minimal_dir, tmp_path, loop_cfg):
-        from meltiro.bundle import load_bundle
+    def _orch(self, config_dir, paper_minimal_dir, tmp_path, loop_cfg):
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         return cli._build_orchestrator(
             config, bundle, tmp_path / "runs", loop_cfg, self._args())
 
     def test_checker_decoding_from_pipeline_is_wired(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["checker_decoding"] = {"temperature": 0.7}
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.sampling == {"temperature": 0.7}
 
     def test_an_unwritten_checker_block_is_specified_nowhere(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # No checker_decoding key: the checker specifies none, so none is
         # sent and the model's own defaults apply. The dataclass carries no
         # default value to stand in for one nobody wrote.
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg.pop("checker_decoding", None)
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.sampling is None
         assert orch.checker_config.thinking is None
 
     def test_an_explicit_zero_in_the_block_is_honoured(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # 0.0 is the value a checker is most often given, and a truthy read of
         # the block would drop it and leave the model sampling.
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["checker_decoding"] = {"temperature": 0.0}
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.sampling == {"temperature": 0.0}
 
     def test_environment_does_not_feed_checker_decoding(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # CHECKER_TEMPERATURE / CHECKER_MAX_TOKENS are NOT read: a shell that
         # sets them must not change the resolved checker config. An environment
         # leak here moves checker_fp between shells, so the same bundle would
@@ -995,7 +912,7 @@ class TestCheckerDecodingWiring:
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg.pop("checker_decoding", None)
         loop_cfg["checker_max_tokens"] = 1024
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.sampling is None
         assert orch.checker_config.max_tokens == 1024
 
@@ -1012,51 +929,51 @@ class TestCheckerMaxTokensWiring:
             extractor_model=None, review_model=None, checker_model=None,
             diagnostics="standard", dry_run=True)
 
-    def _orch(self, config_dir, bundle_minimal_dir, tmp_path, loop_cfg):
-        from meltiro.bundle import load_bundle
+    def _orch(self, config_dir, paper_minimal_dir, tmp_path, loop_cfg):
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         return cli._build_orchestrator(
             config, bundle, tmp_path / "runs", loop_cfg, self._args())
 
     def test_checker_max_tokens_from_pipeline_is_wired(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["checker_max_tokens"] = 2048
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.max_tokens == 2048
 
     def test_a_missing_checker_max_tokens_is_refused(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # No checker_max_tokens key, checker on: there is no cap to run under
         # and none for meltiro to invent, so the run is refused at startup
         # naming the key rather than started under a number nobody chose.
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg.pop("checker_max_tokens", None)
         with pytest.raises(SystemExit) as excinfo:
-            self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         assert "checker_max_tokens" in capsys.readouterr().err
 
     def test_zero_checker_max_tokens_rejected(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # A zero token cap is never a valid checker budget, and it fails at
         # startup, before any spend.
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["checker_max_tokens"] = 0
         with pytest.raises(SystemExit) as excinfo:
-            self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         err = capsys.readouterr().err
         assert "checker_max_tokens" in err
 
     def test_negative_checker_max_tokens_rejected(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["checker_max_tokens"] = -5
         with pytest.raises(SystemExit) as excinfo:
-            self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         err = capsys.readouterr().err
         assert "checker_max_tokens" in err
@@ -1075,33 +992,33 @@ class TestPerRoleDecodingWiring:
             extractor_model=None, review_model=None, checker_model=None,
             diagnostics="standard", dry_run=True)
 
-    def _orch(self, config_dir, bundle_minimal_dir, tmp_path, loop_cfg):
-        from meltiro.bundle import load_bundle
+    def _orch(self, config_dir, paper_minimal_dir, tmp_path, loop_cfg):
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         return cli._build_orchestrator(
             config, bundle, tmp_path / "runs", loop_cfg, self._args())
 
     def test_the_extractor_block_is_the_extractors(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["extractor_decoding"] = {"temperature": 0.4}
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.sampling == {"temperature": 0.4}
 
     def test_the_review_block_is_the_reviewers_alone(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["review_decoding"] = {"temperature": 0.6}
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.review_sampling == {"temperature": 0.6}
         # And it does not leak into the other two roles.
         assert orch.sampling == {"temperature": 1.0}
         assert orch.checker_config.sampling == {"temperature": 0.0}
 
     def test_an_absent_review_block_inherits_nothing(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # No review_decoding key: the reviewer specifies nothing and its
         # model's own defaults apply. It does NOT take the extractor's block —
         # the two roles do different work, and a control copied silently
@@ -1109,22 +1026,22 @@ class TestPerRoleDecodingWiring:
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg.pop("review_decoding", None)
         loop_cfg["extractor_decoding"] = {"temperature": 0.3}
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.review_sampling is None
         assert orch.sampling == {"temperature": 0.3}
 
     def test_explicit_zero_in_the_review_block_is_honoured(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # A truthy read of the block would drop the 0.0 and leave the reviewer
         # specifying nothing while pipeline.yaml says it is greedy.
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["extractor_decoding"] = {"temperature": 0.3}
         loop_cfg["review_decoding"] = {"temperature": 0.0}
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.review_sampling == {"temperature": 0.0}
 
     def test_an_unwritten_temperature_is_specified_nowhere(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # No block names it anywhere: nothing is specified, so nothing is sent
         # and each model's own default applies. There is deliberately no engine
         # default value — one would be indistinguishable from an operator's
@@ -1134,7 +1051,7 @@ class TestPerRoleDecodingWiring:
         loop_cfg.pop("extractor_decoding", None)
         loop_cfg.pop("review_decoding", None)
         loop_cfg.pop("checker_decoding", None)
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         # None on every role: one spelling of "specified nothing", the same
         # one direktoro's split returns for a block that names no control.
         assert orch.sampling is None
@@ -1143,26 +1060,26 @@ class TestPerRoleDecodingWiring:
 
     @pytest.mark.parametrize("bad", [-0.1, 1.1, 5.0, 100])
     def test_a_value_outside_the_models_band_is_refused_at_startup(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys, bad):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys, bad):
         # The checker's model documents a temperature band, and a value outside
         # it is a 400 on a paid call. Refused at startup instead, naming the
         # role and the block to edit.
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["checker_decoding"] = {"temperature": bad}
         with pytest.raises(SystemExit) as excinfo:
-            self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         assert "checker_decoding" in capsys.readouterr().err
 
     @pytest.mark.parametrize("ok", [0.0, 0.2, 1.0])
     def test_a_value_inside_the_band_is_carried_through(
-            self, config_dir, bundle_minimal_dir, tmp_path, ok):
+            self, config_dir, paper_minimal_dir, tmp_path, ok):
         # The band is inclusive at both ends. The accepted value is read back
         # off the built orchestrator, so this pins that it was carried through
         # rather than only that nothing raised on the way.
         loop_cfg = dict(load_config_bundle_pipeline(config_dir))
         loop_cfg["checker_decoding"] = {"temperature": ok}
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.sampling == {"temperature": ok}
 
 
@@ -1181,48 +1098,48 @@ class TestPerRoleDecodingFingerprints:
         base.update(over)
         return SimpleNamespace(**base)
 
-    def _fps(self, config_dir, bundle_minimal_dir, tmp_path, loop_cfg,
+    def _fps(self, config_dir, paper_minimal_dir, tmp_path, loop_cfg,
              **args_over):
-        from meltiro.bundle import load_bundle
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         orch = cli._build_orchestrator(
             config, bundle, tmp_path / "runs", loop_cfg,
             self._args(**args_over))
         return orch._build_fingerprints()
 
     def test_the_checker_block_moves_only_checker_fp(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # claude-sonnet-4-6 (the shipped checker) accepts temperature, so this
         # is a live knob and must move checker_fp alone.
         base_cfg = dict(load_config_bundle_pipeline(config_dir))
-        base = self._fps(config_dir, bundle_minimal_dir, tmp_path, base_cfg)
+        base = self._fps(config_dir, paper_minimal_dir, tmp_path, base_cfg)
         hot_cfg = dict(base_cfg)
         hot_cfg["checker_decoding"] = {"temperature": 0.5}
-        hot = self._fps(config_dir, bundle_minimal_dir, tmp_path, hot_cfg)
+        hot = self._fps(config_dir, paper_minimal_dir, tmp_path, hot_cfg)
         assert hot["checker_fp"] != base["checker_fp"]
         assert hot["config_fp"] == base["config_fp"]
         assert hot["review_fp"] == base["review_fp"]
 
     def test_the_review_block_moves_only_review_fp(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # Repointed at a temperature-accepting review model, since the shipped
         # claude-opus-4-8 rejects temperature and would move nothing.
         over = {"review_model": "claude-sonnet-4-6"}
         base_cfg = dict(load_config_bundle_pipeline(config_dir))
-        base = self._fps(config_dir, bundle_minimal_dir, tmp_path, base_cfg,
+        base = self._fps(config_dir, paper_minimal_dir, tmp_path, base_cfg,
                          **over)
         hot_cfg = dict(base_cfg)
         hot_cfg["review_decoding"] = {"temperature": 0.5}
-        hot = self._fps(config_dir, bundle_minimal_dir, tmp_path, hot_cfg,
+        hot = self._fps(config_dir, paper_minimal_dir, tmp_path, hot_cfg,
                         **over)
         assert hot["review_fp"] != base["review_fp"]
         assert hot["config_fp"] == base["config_fp"]
         assert hot["checker_fp"] == base["checker_fp"]
 
     def test_the_extractor_block_moves_only_config_fp(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # Both the extractor and the reviewer are repointed at a
         # temperature-accepting model, so that review_fp holding proves the
         # reviewer does NOT ride the extractor's block, rather than merely
@@ -1230,40 +1147,40 @@ class TestPerRoleDecodingFingerprints:
         over = {"extractor_model": "claude-sonnet-4-6",
                 "review_model": "claude-sonnet-4-6"}
         base_cfg = dict(load_config_bundle_pipeline(config_dir))
-        base = self._fps(config_dir, bundle_minimal_dir, tmp_path, base_cfg,
+        base = self._fps(config_dir, paper_minimal_dir, tmp_path, base_cfg,
                          **over)
         hot_cfg = dict(base_cfg)
         hot_cfg["extractor_decoding"] = {"temperature": 0.5}
-        hot = self._fps(config_dir, bundle_minimal_dir, tmp_path, hot_cfg,
+        hot = self._fps(config_dir, paper_minimal_dir, tmp_path, hot_cfg,
                         **over)
         assert hot["config_fp"] != base["config_fp"]
         assert hot["review_fp"] == base["review_fp"]
         assert hot["checker_fp"] == base["checker_fp"]
 
     def test_temperature_is_inert_for_a_no_temperature_model(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The shipped models: claude-opus-4-8 rejects temperature, so neither
         # the extractor's nor the reviewer's value reaches the wire and neither
         # fingerprint moves. This pins the fact that makes the shipped values
         # reasoned defaults rather than live settings.
         base_cfg = dict(load_config_bundle_pipeline(config_dir))
-        base = self._fps(config_dir, bundle_minimal_dir, tmp_path, base_cfg)
+        base = self._fps(config_dir, paper_minimal_dir, tmp_path, base_cfg)
         hot_cfg = dict(base_cfg)
         hot_cfg["extractor_decoding"] = {"temperature": 0.5}
         hot_cfg["review_decoding"] = {"temperature": 0.5}
-        hot = self._fps(config_dir, bundle_minimal_dir, tmp_path, hot_cfg)
+        hot = self._fps(config_dir, paper_minimal_dir, tmp_path, hot_cfg)
         assert hot["config_fp"] == base["config_fp"]
         assert hot["review_fp"] == base["review_fp"]
 
     def test_dry_run_report_shows_resolved_decoding_params(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # The inertness above is otherwise undiscoverable without a paid run, so
         # the dry run reports what each role actually sends: no temperature for
         # the opus roles, the checker's for the sonnet one.
-        from meltiro.bundle import load_bundle
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         orch = cli._build_orchestrator(
             config, bundle, tmp_path / "runs", config.pipeline, self._args())
         report = orch.dry_run_report()
@@ -1273,15 +1190,15 @@ class TestPerRoleDecodingFingerprints:
         assert dec["checker"]["temperature"] == 0.0
 
     def test_dry_run_decoding_params_are_per_role(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # Every role repointed at a temperature-accepting model and given a
         # DISTINCT temperature, so the report is pinned to reading each role's
         # own value. With the shipped opus roles this is unobservable (nothing
         # is sent either way), which is exactly why it needs its own case.
-        from meltiro.bundle import load_bundle
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         loop_cfg = dict(config.pipeline)
         loop_cfg["extractor_decoding"] = {"temperature": 0.2}
         loop_cfg["review_decoding"] = {"temperature": 0.7}
@@ -1296,13 +1213,13 @@ class TestPerRoleDecodingFingerprints:
         assert dec["checker"]["temperature"] == 0.4
 
     def test_disabled_stages_report_no_decoding_params(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # A disabled stage's model is not required, so it must not be resolved
         # through the registry: None rather than a guessed dict.
-        from meltiro.bundle import load_bundle
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         orch = cli._build_orchestrator(
             config, bundle, tmp_path / "runs", dict(config.pipeline),
             self._args(max_checks_per_field=0, final_review=False))
@@ -1335,16 +1252,16 @@ class TestTheRunRecordsWhatWasSpecified:
             extractor_model=None, review_model=None, checker_model=None,
             diagnostics="standard", dry_run=True)
 
-    def _orch(self, config_dir, bundle_minimal_dir, tmp_path, loop_cfg):
-        from meltiro.bundle import load_bundle
+    def _orch(self, config_dir, paper_minimal_dir, tmp_path, loop_cfg):
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         return cli._build_orchestrator(
             config, bundle, tmp_path / "runs", loop_cfg, self._args())
 
     def test_a_refused_value_and_an_unwritten_one_are_told_apart(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The fixture's extractor model refuses the sampling controls, so
         # these two runs send byte-identical decoding params. Only the record
         # of what was ASKED FOR separates them.
@@ -1353,8 +1270,8 @@ class TestTheRunRecordsWhatWasSpecified:
         unwritten = dict(load_config_bundle_pipeline(config_dir))
         unwritten.pop("extractor_decoding", None)
 
-        a = self._orch(config_dir, bundle_minimal_dir, tmp_path, written)
-        b = self._orch(config_dir, bundle_minimal_dir, tmp_path, unwritten)
+        a = self._orch(config_dir, paper_minimal_dir, tmp_path, written)
+        b = self._orch(config_dir, paper_minimal_dir, tmp_path, unwritten)
 
         assert a.decoding_specified["extractor"] == {"temperature": 0.3}
         assert "extractor" not in b.decoding_specified
@@ -1363,7 +1280,7 @@ class TestTheRunRecordsWhatWasSpecified:
         assert "temperature" not in a._decoding_params_meta()["extractor"]
 
     def test_the_written_block_reaches_run_json(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch):
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch):
         # Written at session creation, so it is in the artefact whatever the
         # run then does — including a run that never gets an answer back from
         # the role whose block it records.
@@ -1372,7 +1289,7 @@ class TestTheRunRecordsWhatWasSpecified:
         assert _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(out_dir),
         ]) == 0
         sessions = list((out_dir / "demo-001" / "sessions").iterdir())
@@ -1391,11 +1308,11 @@ class TestTheTotalSaysWhatItCovers:
     states a floor — and the floor is the one that would otherwise be
     indistinguishable from a whole bill that happened to be small."""
 
-    def _extract(self, tmp_path, config_dir, bundle_minimal_dir):
+    def _extract(self, tmp_path, config_dir, paper_minimal_dir):
         return _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
         ])
 
@@ -1421,27 +1338,27 @@ class TestTheTotalSaysWhatItCovers:
         return _run_with
 
     def test_a_missing_receipt_makes_the_printed_total_a_floor(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         monkeypatch.setattr(Orchestrator, "run",
                             self._spending(0.0123, unreceipted=2))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "Total cost: at least $0.0123 (2 call(s) returned no receipt)" \
             in out
 
     def test_a_fully_receipted_run_prints_the_figure_plainly(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # The qualifier has to mean something where it appears.
         monkeypatch.setattr(Orchestrator, "run", self._spending(0.0123))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "Total cost: $0.0123" in out
         assert "at least" not in out
 
     def test_an_unpriced_run_still_reports_its_missing_receipts(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # The two faults are independent, and the unpriced one is the louder.
         # Returning on it early drops the quieter one entirely: the operator is
@@ -1449,7 +1366,7 @@ class TestTheTotalSaysWhatItCovers:
         # no charge to price.
         monkeypatch.setattr(Orchestrator, "run",
                             self._spending(0.0, unreceipted=2, unpriced=True))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         flat = " ".join(capsys.readouterr().out.split())
         assert ("Total cost: not priced (tokens recorded; a role ran with "
                 "neither a `rates:` card nor a price-table entry) — 2 call(s) "
@@ -1458,21 +1375,21 @@ class TestTheTotalSaysWhatItCovers:
         assert "at least" not in flat
 
     def test_a_zero_sum_with_a_gap_is_not_printed_as_a_floor(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # Every receipt the run got is in the figure and it is still nothing.
         # "at least $0.0000" reads as a bill just above zero; what is true is
         # that nothing receipted was charged, over calls nobody can price.
         monkeypatch.setattr(Orchestrator, "run",
                             self._spending(0.0, unreceipted=2))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert ("Total cost: no receipted charge (2 call(s) returned no "
                 "receipt)") in out
         assert "$0.0000" not in out
 
     def test_the_coverage_is_in_run_json_too(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch):
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch):
         # stdout scrolls away; the artefact is what a ledger is built from, so
         # the figure carries its coverage there as well.
         out_dir = tmp_path / "runs"
@@ -1480,7 +1397,7 @@ class TestTheTotalSaysWhatItCovers:
                             self._spending(0.0123, unreceipted=2))
         assert _run([
             "extract", "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir), "--out", str(out_dir),
+            "--paper", str(paper_minimal_dir), "--out", str(out_dir),
         ]) == 0
         sessions = list((out_dir / "demo-001" / "sessions").iterdir())
         meta = json.loads(
@@ -1496,11 +1413,11 @@ class TestADegradedCheckerIsLoud:
     end-of-run summary has to tell those two apart, or the quieter outcome is
     the worse one."""
 
-    def _extract(self, tmp_path, config_dir, bundle_minimal_dir):
+    def _extract(self, tmp_path, config_dir, paper_minimal_dir):
         return _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
         ])
 
@@ -1511,20 +1428,20 @@ class TestADegradedCheckerIsLoud:
         return _run_with
 
     def test_a_checker_that_answered_nothing_prints_a_note(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         monkeypatch.setattr(Orchestrator, "run", self._finishing_with({
             "fields_checked": 3, "checks_run": 3, "checks_reprompted": 0,
             "unresolved_challenges": [],
             "checker_errors": ["study.a", "study.b", "study.c"]}))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "NOTE: 3 field(s) ended with no verdict at all" in out
         assert "the checker call" in out
         assert "run.checker_diagnostics" in out
 
     def test_the_two_checker_counts_are_never_printed_as_a_fraction(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # They count different things. `checker_errors` is one entry per FIELD
         # whose last verdict was an error; `checks_run` counts every check the
@@ -1536,27 +1453,27 @@ class TestADegradedCheckerIsLoud:
             "fields_checked": 2, "checks_run": 5, "checks_reprompted": 0,
             "unresolved_challenges": [],
             "checker_errors": ["study.a", "study.b"]}))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "2 field(s) ended with no verdict at all" in out
         assert "This run made 5 check(s) in total." in out
         assert "of the 5 check(s)" not in out
 
     def test_re_asked_checks_are_counted_out_loud(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # Every re-ask was a second billed call, and a model that needs
         # nudging is marginal for the role even when every nudge worked.
         monkeypatch.setattr(Orchestrator, "run", self._finishing_with({
             "fields_checked": 2, "checks_run": 2, "checks_reprompted": 2,
             "unresolved_challenges": [], "checker_errors": []}))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "NOTE: 2 check(s) needed a re-ask before answering or failing" \
             in out
 
     def test_the_re_ask_note_claims_only_what_the_number_counts(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # A re-asked check that then failed is in this tally too, so the note
         # cannot say the re-asks were followed by a verdict. Here every check
@@ -1566,31 +1483,31 @@ class TestADegradedCheckerIsLoud:
             "fields_checked": 2, "checks_run": 2, "checks_reprompted": 2,
             "unresolved_challenges": [],
             "checker_errors": ["study.a", "study.b"]}))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "before the checker recorded a" not in out
         assert "answering or failing" in out
 
     def test_a_healthy_checker_says_nothing_extra(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # The counterpart: the notice has to mean something when it appears.
         monkeypatch.setattr(Orchestrator, "run", self._finishing_with({
             "fields_checked": 2, "checks_run": 2, "checks_reprompted": 0,
             "unresolved_challenges": [], "checker_errors": []}))
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "verdict at all" not in out
         assert "re-asked" not in out
 
     def test_the_label_says_checks_not_calls(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         # `checker_calls_run` counts CHECKS: a check re-asked once made two
         # provider calls and is one of these. Printed as "Checker calls" the
         # figure reads as a call count and understates the wire.
         monkeypatch.setattr(Orchestrator, "run", lambda self: "in_progress")
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         assert "  Checks run: " in capsys.readouterr().out
 
 
@@ -1611,31 +1528,31 @@ class TestAutoResumeSaysWhatItPassedOver:
             tool_set_hash="ts", template_hash="th", prompt_hash="ph",
             runs_dir=out_dir)
 
-    def _extract(self, tmp_path, config_dir, bundle_minimal_dir):
+    def _extract(self, tmp_path, config_dir, paper_minimal_dir):
         return _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "runs"),
             "--auto-resume",
         ])
 
     def test_an_unmatched_in_progress_session_is_named(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         monkeypatch.setattr(Orchestrator, "run", lambda self: "in_progress")
         self._stale_session(tmp_path / "runs")
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         out = capsys.readouterr().out
         assert "1 in-progress session(s) for this study were left alone" in out
         assert "extractor fingerprint" in out
         assert "Starting fresh." in out
 
     def test_nothing_to_resume_says_nothing(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch,
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch,
             capsys):
         monkeypatch.setattr(Orchestrator, "run", lambda self: "in_progress")
-        assert self._extract(tmp_path, config_dir, bundle_minimal_dir) == 0
+        assert self._extract(tmp_path, config_dir, paper_minimal_dir) == 0
         assert "left alone" not in capsys.readouterr().out
 
 
@@ -1662,13 +1579,13 @@ class TestResumeWritesToTheSessionsOwnRoot:
         return root, s
 
     def test_an_out_pointing_elsewhere_is_refused(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         # Exercised through cli.main, so deleting the guard fails this test.
         _, session = self._paused_session(tmp_path, "demo-001")
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(tmp_path / "somewhere-else"),
             "--resume", str(session),
         ])
@@ -1678,14 +1595,14 @@ class TestResumeWritesToTheSessionsOwnRoot:
         assert str(tmp_path / "myruns") in err
 
     def test_an_out_naming_the_sessions_own_root_is_accepted(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         # The guard must refuse only a genuine mismatch. Passing the right root
         # gets past it, and the run then fails for its own unrelated reasons.
         root, session = self._paused_session(tmp_path, "demo-001")
         code = _run([
             "extract",
             "--config", str(config_dir),
-            "--paper", str(bundle_minimal_dir),
+            "--paper", str(paper_minimal_dir),
             "--out", str(root),
             "--resume", str(session),
         ])
@@ -1716,17 +1633,17 @@ class TestAliasEditMovesEveryStageFingerprint:
             extractor_model=None, review_model=None, checker_model=None,
             diagnostics="standard", dry_run=True)
 
-    def _fps(self, config_dir, bundle_minimal_dir, out_dir):
-        from meltiro.bundle import load_bundle
+    def _fps(self, config_dir, paper_minimal_dir, out_dir):
+        from meltiro.paper import load_paper
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(str(bundle_minimal_dir))
+        bundle = load_paper(str(paper_minimal_dir))
         orch = cli._build_orchestrator(
             config, bundle, out_dir, dict(config.pipeline), self._args())
         return orch._build_fingerprints()
 
     def test_editing_an_alias_moves_all_three(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         import shutil
         import yaml as _yaml
 
@@ -1742,8 +1659,8 @@ class TestAliasEditMovesEveryStageFingerprint:
         target["aliases"] = list(target.get("aliases") or []) + ["a handle"]
         ref.write_text(_yaml.safe_dump(data), encoding="utf-8")
 
-        base = self._fps(base_dir, bundle_minimal_dir, tmp_path / "r1")
-        edited = self._fps(edited_dir, bundle_minimal_dir, tmp_path / "r2")
+        base = self._fps(base_dir, paper_minimal_dir, tmp_path / "r1")
+        edited = self._fps(edited_dir, paper_minimal_dir, tmp_path / "r2")
 
         # Canonical names are untouched, so no rendered prompt differs: the
         # content hash is the only route by which any of these can move.

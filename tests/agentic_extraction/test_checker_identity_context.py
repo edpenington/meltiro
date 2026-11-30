@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.errors import AgenticExtractionError
 from meltiro.orchestrator import Orchestrator, _summaries_match
 
@@ -64,7 +64,7 @@ def _ctx_stub(*, manifest_summary, role_summary_var="abstract",
         role_fields["summary"] = {"variable": role_summary_var}
         study[role_summary_var] = {"value": extracted_value}
     stub = _bare_orch()
-    stub.bundle = SimpleNamespace(
+    stub.paper = SimpleNamespace(
         summary=manifest_summary, title=title, doi=doi)
     stub.template = {"role_fields": role_fields, "checker_context_fields": []}
     stub.extraction_record = SimpleNamespace(study=study)
@@ -128,7 +128,7 @@ class TestRecordIdentityContext:
 class TestStartupGuard:
     def _guard_stub(self, summary, has_role, checker_enabled=True):
         return SimpleNamespace(
-            bundle=SimpleNamespace(summary=summary),
+            paper=SimpleNamespace(summary=summary),
             template={"role_fields": {"summary": {"variable": "abstract"}}
                       if has_role else {}},
             checker_enabled=checker_enabled,
@@ -187,13 +187,13 @@ class TestStartupGuard:
                 self._guard_stub(None, has_role=False, checker_enabled=True))
 
     def test_an_extractor_only_run_starts_via_prepare_new_session(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         # Integration for the ablation: the same bundle+template that a
         # checker-on run refuses builds a session when the checker is off.
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
         bundle = dataclasses.replace(
-            load_bundle(bundle_minimal_dir), summary=None)
+            load_paper(paper_minimal_dir), summary=None)
         orch = Orchestrator(
             config, bundle, tmp_path / "runs",
             extractor_model="claude-opus-4-7",
@@ -207,7 +207,7 @@ class TestStartupGuard:
         assert orch.session.meta["checker_fp"] is None
 
     def test_guard_fires_via_prepare_new_session(self, tmp_path, config_dir,
-                                                  bundle_minimal_dir):
+                                                  paper_minimal_dir):
         # Integration: the guard is wired into prepare_new_session and fires
         # BEFORE any API spend. Construct the missing-both case in the test
         # (bundle with no summary + template with the role field removed),
@@ -215,7 +215,7 @@ class TestStartupGuard:
         from meltiro.checker import CheckerConfig
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(bundle_minimal_dir)
+        bundle = load_paper(paper_minimal_dir)
         bundle = dataclasses.replace(bundle, summary=None)
         # Models are required keyword args (no hardcoded default); the guard
         # fires before any API call, so the specific ids are immaterial here.
@@ -518,13 +518,13 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         """The finished abstract: the bundle's own summary with a re-worded
         tail, so neither string contains the other and the tripwire has to
         decide on the difflib ratio."""
-        return orch.bundle.summary.rstrip(". ") + \
+        return orch.paper.summary.rstrip(". ") + \
             ", as recorded in the fabricated dataset."
 
-    def _orch(self, config_dir, bundle_minimal_dir, tmp_path):
+    def _orch(self, config_dir, paper_minimal_dir, tmp_path):
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(bundle_minimal_dir)
+        bundle = load_paper(paper_minimal_dir)
         orch = Orchestrator(
             config, bundle, tmp_path / "runs",
             extractor_model="claude-opus-4-8",
@@ -543,11 +543,11 @@ class TestResolvedMismatchLeavesNoFalseWarning:
             "value": text, "evidence": [], "source": "Abstract"}
 
     def test_mismatch_at_checker_time_that_resolves_persists_no_warning(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         # The first check sees a truncated abstract and advises.
         self._set_abstract(orch, self.TRUNCATED)
-        assert not _summaries_match(orch.bundle.summary, self.TRUNCATED)
+        assert not _summaries_match(orch.paper.summary, self.TRUNCATED)
         orch._study_identity_context()
         assert "summary-mismatch" in capsys.readouterr().err
 
@@ -555,7 +555,7 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         # it, and the run finalises on a value that passes comfortably.
         completed = self._completed(orch)
         self._set_abstract(orch, completed)
-        assert _summaries_match(orch.bundle.summary, completed)
+        assert _summaries_match(orch.paper.summary, completed)
         orch._finalise("complete")
 
         # meta.warnings describes the finished artefact, which matches.
@@ -567,8 +567,8 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         assert len(advisories) == 1
 
     def test_mismatch_that_survives_to_the_output_persists_a_warning(
-            self, config_dir, bundle_minimal_dir, tmp_path):
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path):
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         self._set_abstract(
             orch, "A study of widget durability in automotive manufacturing.")
         orch._finalise("complete")
@@ -576,11 +576,11 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         assert len(warnings) == 1
 
     def test_check_runs_with_the_checker_stage_off(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The comparison is a property of the bundle and the shipped output,
         # not of the checker stage: this orchestrator never runs a checker
         # round (max_checks_per_field=0), and the warning still lands.
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         assert orch.checker_enabled is False
         self._set_abstract(
             orch, "A study of widget durability in automotive manufacturing.")
@@ -588,7 +588,7 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         assert len(self._mismatch_warnings(orch)) == 1
 
     def test_an_aborted_run_ships_a_partial_abstract_without_a_warning(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The check runs at `_finalise`, so it runs on the terminal paths too
         # (`failed_validation`, `error`). A surrendered run's half-written
         # abstract diverges because it never finished, not because anything
@@ -599,30 +599,30 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         # PARTIAL, not empty, and in the paper's own wording rather than a
         # prefix of the manifest summary, so it genuinely diverges: this is
         # the case the empty-value guard does not cover.
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         partial = self.TRUNCATED
-        assert not _summaries_match(orch.bundle.summary, partial)
+        assert not _summaries_match(orch.paper.summary, partial)
         self._set_abstract(orch, partial)
         orch._finalise("failed_validation", failure_reason="surrendered")
         assert self._mismatch_warnings(orch) == []
 
     def test_the_same_partial_abstract_on_a_considered_answer_does_warn(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The pair to the test above: the status is the only difference, so it
         # is the status gate doing the work, not the comparison.
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         self._set_abstract(orch, self.TRUNCATED)
         orch._finalise("complete")
         assert len(self._mismatch_warnings(orch)) == 1
 
     def test_the_persisted_warning_reaches_the_run_json_and_the_transcript(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # meta.warnings is only worth writing if a reader meets it. The two
         # places a reader looks are the machine-readable run.json and the
         # rendered transcript, and the transcript is a SEPARATE render over the
         # finished session rather than a view of the same dict, so it can stop
         # carrying the warning without run.json changing.
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         self._set_abstract(
             orch, "A study of widget durability in automotive manufacturing.")
         orch._finalise("complete")
@@ -643,12 +643,12 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         assert expected[0] in document
 
     def test_a_matching_run_leaves_no_mismatch_warning_in_the_transcript(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The pair to the test above: the transcript carries the run's own
         # warning list rather than printing that sentence unconditionally.
         # Keyed on the mismatch warning alone, because a real session records
         # whatever else the run legitimately warned about.
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         self._set_abstract(orch, self._completed(orch))
         orch._finalise("complete")
         orch._render_artefacts()
@@ -659,17 +659,17 @@ class TestResolvedMismatchLeavesNoFalseWarning:
         assert "summary-mismatch" not in document
 
     def test_evaluated_on_a_resumed_run_that_never_re_enters_the_checker(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The check must not hang off an in-memory latch or a stage a resumed
         # segment may skip: a fresh Orchestrator reattached to the session
         # evaluates it at finalisation from persisted state alone.
-        orch = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = self._orch(config_dir, paper_minimal_dir, tmp_path)
         self._set_abstract(
             orch, "A study of widget durability in automotive manufacturing.")
         orch.session.write_extraction_record(orch.extraction_record)
         session_dir = orch.session.session_dir
 
-        orch2 = self._orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch2 = self._orch(config_dir, paper_minimal_dir, tmp_path)
         orch2.resume_session(session_dir)
         assert orch2._summary_mismatch_advised is False
         orch2._finalise("complete")

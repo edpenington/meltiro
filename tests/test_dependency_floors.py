@@ -34,12 +34,12 @@ resolves what reaches the wire, and supplies the shapes every fingerprint
 folds in, so an install below the floor does not merely compute different
 numbers — it raises on the call meltiro makes.
 
-alteksto carries one for the same reason on the input side: it owns the paper
-bundle format, and `load_bundle` calls into it both for the verdict on a
-bundle and for the enumeration of what the bundle's `figures/` holds. Beside
-it sits the other half of that ownership — that the loader restates no rule of
-the format itself, so there is no second copy to drift from the one that
-decides.
+alteksto, which owns the paper package format and renders what every role
+reads, is pinned rather than floored: pyproject.toml and the pin file name one
+commit (or, once alteksto-next tags one, one tag), because alteksto-next
+restarted its version numbers and no floor can tell it from the old alteksto.
+Beside that sits the other half of the ownership: the loader reads a package
+only through alteksto's rendition, so there is no second reading to drift.
 
 Offline: signature inspection and file reads only, no client, no network.
 """
@@ -237,7 +237,8 @@ SISTER_PINS = REPO_ROOT / "requirements" / "sisters.txt"
 
 # The one line shape this file's job depends on: a name, a git URL, and a tag.
 #
-# The tag is anchored to the END of the line and so to the LAST `@`, because a
+# The ref is a tag, or a full commit hash while a sister has no release to
+# tag. It is anchored to the END of the line and so to the LAST `@`, because a
 # URL carries `@` of its own — `git+ssh://git@vs-ssh.example.com/o/pkg@v0.3.0`
 # names a release, and a pattern that stopped at the first would read the host
 # as the tag and say nothing. No leading whitespace, because `ci.yml`'s
@@ -245,7 +246,8 @@ SISTER_PINS = REPO_ROOT / "requirements" / "sisters.txt"
 # parser accepted from column 2 is a line that grep does not see, which is two
 # readers of one file and one of them silent.
 _PIN_LINE = re.compile(
-    r"^(?P<name>[A-Za-z0-9._-]+)\s*@\s*git\+(?P<url>\S+)@(?P<tag>v[^\s#@/]+)$")
+    r"^(?P<name>[A-Za-z0-9._-]+)\s*@\s*git\+(?P<url>\S+)"
+    r"@(?P<tag>v[^\s#@/]+|[0-9a-f]{40})$")
 
 
 def _parse_pins(text, where):
@@ -273,18 +275,23 @@ def _parse_pins(text, where):
         match = _PIN_LINE.match(line)
         assert match, (
             f"{where} line {number} is not a line this file can read: "
-            f"{line!r}. Every line reads `NAME @ git+URL@vTAG` from column 0, "
-            f"or is blank, or is a comment.")
+            f"{line!r}. Every line reads `NAME @ git+URL@vTAG` (or a full "
+            f"commit hash for the ref) from column 0, or is blank, or is a "
+            f"comment.")
         name = match.group("name")
         assert name not in at_line, (
             f"{where} pins {name} on lines {at_line[name]} and {number}. Two "
             f"pins for one package leave which release a green run was green "
             f"against to whichever line is read last.")
         at_line[name] = number
+        ref = match.group("tag")
         pins[name] = {
-            "tag": match.group("tag"),
-            "version": match.group("tag").removeprefix("v"),
+            "tag": ref,
+            # A commit names no version; what it pins is checked by
+            # provenance alone.
+            "version": ref.removeprefix("v") if ref.startswith("v") else None,
             "url": match.group("url"),
+            "line": line,
         }
     return pins
 
@@ -338,6 +345,8 @@ def test_the_installed_sister_is_the_pinned_release(package):
     _require(package)
     installed = _installed_version(package)
     pinned = _pinned_sisters()[package]["version"]
+    if pinned is None:
+        pytest.skip(f"{package} is pinned to a commit, which names no version")
     assert installed == pinned, (
         f"{package} {installed} is installed but {SISTER_PINS.name} pins "
         f"{pinned}. Install the pin — `pip install -r "
@@ -394,22 +403,23 @@ def test_a_sisters_metadata_agrees_with_its_module(package):
         f"it so what is imported and what is recorded are one version.")
 
 
-def test_installed_alteksto_satisfies_the_declared_floor():
-    # The package that owns the paper bundle format. Its floor buys two
-    # things: `figure_files`, which `load_bundle` calls to enumerate the
-    # crops, and the packaging split that lets this dependency weigh what the
-    # format contract weighs. Below the floor the call is missing outright,
-    # which is why it is checked against what pip RESOLVED — the
-    # distribution's metadata — rather than against the module attribute,
-    # which an install that has drifted still reports happily.
-    from alteksto.bundle import figure_files, validate_bundle  # noqa: F401
+def test_alteksto_is_required_as_the_pin_file_pins_it():
+    # One requirement written in the two files that have to say it.
+    declared = _requirement(_meltiro_requirements(), "alteksto")
+    pinned = _pinned_sisters()["alteksto"]["line"]
+    assert declared is not None and _squeeze(declared) == _squeeze(pinned), (
+        f"pyproject.toml requires {declared!r} while {SISTER_PINS.name} "
+        f"pins {pinned!r}; they move in one commit.")
 
-    floor = _declared_floor(
-        _meltiro_requirements(), "alteksto", "meltiro's pyproject.toml")
-    installed = _installed_version("alteksto")
-    assert _version_tuple(installed) >= _version_tuple(floor), (
-        f"alteksto {installed} is below meltiro's declared floor "
-        f"of {floor}; the enumeration `load_bundle` calls is not there")
+
+def _squeeze(requirement):
+    return re.sub(r"\s+", "", requirement)
+
+
+def test_the_installed_alteksto_reads_packages():
+    _require("alteksto")
+    from alteksto.format import render  # noqa: F401
+    from alteksto.format.package import PackageError  # noqa: F401
 
 
 def _check_floor_names_the_pin(package, specs, source):
@@ -431,7 +441,7 @@ def _check_floor_names_the_pin(package, specs, source):
         f"so the two move in one commit.")
 
 
-@pytest.mark.parametrize("package", ["alteksto", "direktoro"])
+@pytest.mark.parametrize("package", ["direktoro"])
 def test_the_declared_floor_is_the_pinned_release(package):
     _check_floor_names_the_pin(
         package, _meltiro_requirements(), "meltiro's pyproject.toml")
@@ -457,6 +467,9 @@ class TestThePinFileIsReadOneWay:
         # Only the leading `v` comes off, and only once.
         ("alteksto @ git+https://github.com/edpenington/alteksto@v0.10.0",
          ("https://github.com/edpenington/alteksto", "v0.10.0", "0.10.0")),
+        # A full commit hash, which names no version.
+        ("alteksto @ git+https://github.com/e/alteksto-next.git@" + "a" * 40,
+         ("https://github.com/e/alteksto-next.git", "a" * 40, None)),
     ])
     def test_a_readable_line_is_read(self, line, expected):
         pin = _parse_pins(line + "\n", "pins.txt")["alteksto"]
@@ -564,12 +577,10 @@ class TestWhatPipRecordedAboutAnInstall:
 
 class TestTheFloorAndThePinAreOneNumber:
     def test_a_floor_below_the_pin_is_refused(self):
-        # `alteksto>=0.2.0` resolves, and admits a release that validates a
-        # manifest against a schema version no fixture here declares.
         with pytest.raises(AssertionError) as excinfo:
             _check_floor_names_the_pin(
-                "alteksto", ["alteksto>=0.2.0"], "a lowered declaration")
-        assert "0.2.0" in str(excinfo.value)
+                "direktoro", ["direktoro>=0.1.0"], "a lowered declaration")
+        assert "0.1.0" in str(excinfo.value)
 
     def test_a_floor_above_the_pin_is_refused(self):
         with pytest.raises(AssertionError) as excinfo:
@@ -578,62 +589,16 @@ class TestTheFloorAndThePinAreOneNumber:
         assert "9.9.9" in str(excinfo.value)
 
 
-def test_the_fixture_bundles_declare_the_resolved_formats_version():
-    # The floor above is satisfied by ANY alteksto at or past it, and the
-    # format moves faster than the floor: alteksto validates a manifest
-    # against the one schema version its release declares, so a fixture built
-    # to a superseded version stops being a bundle the moment the format
-    # moves, while the floor still resolves and still passes its own check.
-    #
-    # That failure is not self-describing. It arrives as a manifest error on
-    # every fixture at once, in whatever test happened to load one, saying a
-    # number is wrong and nothing about why it moved or what to do. So it is
-    # asserted here instead, once, against the version actually resolved: the
-    # fixtures either declare the format this tree reads, or this says so and
-    # names the bump.
-    from alteksto.bundle import SCHEMA_VERSION
+def test_the_loader_reads_a_package_only_through_the_rendition():
+    # The format is alteksto's. A loader that opened article.xml or
+    # package.json itself would be a second reading of someone else's
+    # specification, and could only drift from it.
+    from meltiro import paper
 
-    fixtures = sorted((REPO_ROOT / "tests" / "fixtures").glob(
-        "*/manifest.json"))
-    assert fixtures, "no fixture bundles found to check"
-    declared = {
-        path.parent.name: json.loads(path.read_text(
-            encoding="utf-8")).get("schema_version")
-        for path in fixtures
-    }
-    stale = {name: v for name, v in declared.items() if v != SCHEMA_VERSION}
-    assert not stale, (
-        f"fixture bundles {stale} declare a schema version the resolved "
-        f"alteksto ({SCHEMA_VERSION}) does not accept; the format has moved, "
-        f"so raise the alteksto floor in pyproject.toml and rebuild these "
-        f"fixtures to what the new version specifies")
-
-
-def test_the_loader_states_no_rule_of_the_bundle_format():
-    # The format is declared, not copied. A schema version, a manifest key
-    # set, a label pattern or a rule about which files under `figures/` are
-    # exhibits, restated in this package, would be a second implementation of
-    # someone else's specification: it can only drift, and the drift would
-    # show up as a bundle one package accepts and the other reads differently.
-    #
-    # A cheap guard over the source, and the narrow one: it sees the loader
-    # itself, so a rule restated in a helper beside it would pass here. What
-    # catches that is behavioural and lives with the loader's own tests
-    # (`test_bundle.py::test_the_loader_reads_the_directory_the_format_reads`,
-    # over a directory built to make two readings disagree).
-    src_dir = REPO_ROOT / "src" / "meltiro"
-    versioned = [path.name for path in sorted(src_dir.glob("*.py"))
-                 if "SCHEMA_VERSION" in path.read_text(encoding="utf-8")]
-    assert versioned == [], (
-        f"{versioned} name a bundle schema version; alteksto declares it")
-
-    from meltiro.bundle import load_bundle
-
-    loader = inspect.getsource(load_bundle)
-    for rule in (".png", "startswith(\".\")", "is_dir()"):
-        assert rule not in loader, (
-            f"load_bundle names {rule!r}, which is the format's rule about "
-            f"what a crop is; alteksto.bundle.figure_files answers that")
+    source = inspect.getsource(paper)
+    for reading in ("article.xml", "package.json\")", "etree", "json.load"):
+        assert reading not in source, reading
+    assert "render.render(" in source or "rendition.render(" in source
 
 
 def test_installed_direktoro_satisfies_the_declared_floor():

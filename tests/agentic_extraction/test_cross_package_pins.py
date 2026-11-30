@@ -9,24 +9,21 @@ tests can see the other's recipe, so the equality is asserted here, where both
 are importable — this repo owns the seam because it is the one that reads
 across it.
 
-The second is an ORDERING. A paper bundle's figures are sorted by label at load
-and hashed as sorted `(label, sha256)` pairs, and both sorts are load-bearing:
-`figures_fp` is a published fingerprint, so a filesystem that enumerated
-directory entries in a different order would give one paper two fingerprints.
-`sorted()` is exactly the kind of call a refactor drops as redundant, because
-on a small tmp_path it usually IS — so these tests feed OUT-OF-ORDER input,
-which is the only shape that tells the two apart.
+The second is an ORDERING. A paper's pictures attach in the rendition's
+reading order, and are hashed as sorted `(name, sha256)` pairs, so
+`figures_fp`, a published fingerprint, does not depend on the order they were
+handed over in. These tests use names whose reading order and sorted order
+differ, which is the only shape that tells the two apart.
 """
 
+import dataclasses
 import hashlib
-import json
-import shutil
 
 import pytest
 
 from direktoro import redact_messages
-from meltiro.bundle import load_bundle, read_crops
-from meltiro.fingerprint import bundle_fingerprint, figure_hashes
+from meltiro.paper import load_paper
+from meltiro.fingerprint import paper_fingerprint, figure_hashes
 
 
 # A real PNG, small enough to inline. Any bytes would do for the digest
@@ -77,10 +74,7 @@ class TestTheFigureDigestSeamHolds:
         return stub
 
     def test_the_two_digests_of_one_figure_agree(self, tmp_path):
-        path = tmp_path / "table_01.png"
-        path.write_bytes(_PNG)
-
-        mine = figure_hashes(read_crops({"table_01": path}))["table_01"]
+        mine = figure_hashes({"table_01": _PNG})["table_01"]
         theirs = self._direktoro_digest(_PNG)
 
         assert mine["sha256"] == theirs["sha256"]
@@ -90,10 +84,8 @@ class TestTheFigureDigestSeamHolds:
         # A single fixture could agree by both being wrong in the same way (a
         # constant, a truncation). A second, different payload rules that out.
         other = _PNG + b"trailing bytes that change the digest"
-        path = tmp_path / "figure_09.png"
-        path.write_bytes(other)
 
-        assert figure_hashes(read_crops({"figure_09": path}))[
+        assert figure_hashes({"figure_09": other})[
             "figure_09"]["sha256"] == \
             self._direktoro_digest(other)["sha256"]
 
@@ -101,97 +93,52 @@ class TestTheFigureDigestSeamHolds:
         # And what BOTH of them are: the digest of the bytes on disk, with no
         # framing, prefix or re-encoding in between. That is what makes the
         # equality above reproducible by a third party holding the PNG.
-        path = tmp_path / "table_02.png"
-        path.write_bytes(_PNG)
-        assert figure_hashes(read_crops({"table_02": path}))[
+        assert figure_hashes({"table_02": _PNG})[
             "table_02"]["sha256"] == hashlib.sha256(_PNG).hexdigest()
 
 
 # ---------------------------------------------------------------------------
-# Figures are sorted by label, at both sites
+# Pictures attach in reading order and hash in name order
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
-def out_of_order_bundle(tmp_path, bundle_minimal_dir):
-    """A paper bundle whose figure labels sort into a different order from the
-    one the manifest lists them in.
-
-    The labels are chosen so alphabetical order (`fig_a`, `fig_b`, `fig_c`)
-    reverses the manifest's, which is the only arrangement that can tell a
-    sorted walk from an unsorted one.
-    """
-    dst = tmp_path / "paper"
-    shutil.copytree(bundle_minimal_dir, dst)
-    figures = dst / "figures"
-    figures.mkdir(exist_ok=True)
-    for existing in figures.glob("*.png"):
-        existing.unlink()
-
+def out_of_order_paper(tmp_path, make_package):
+    """A package whose pictures' reading order reverses their sorted order."""
     labels = ["fig_c", "fig_b", "fig_a"]
-    for i, label in enumerate(labels):
-        # Distinct bytes per figure, so a swapped pair changes the digest
-        # payload rather than producing the same pairs in a different order.
-        (figures / f"{label}.png").write_bytes(_PNG + bytes([i]))
-
-    manifest_path = dst / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["exhibits"] = [
-        {"label": label, "caption": f"Caption for {label}."}
-        for label in labels
-    ]
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return dst, labels
+    body = "".join(
+        f'<fig id="{label}"><label>Figure {i}</label><caption><p>Caption '
+        f'for {label}.</p></caption><graphic xlink:href="{label}.png"/></fig>'
+        for i, label in enumerate(labels, 1))
+    files = {f"{label}.png": _PNG + bytes([i])
+             for i, label in enumerate(labels)}
+    return make_package(tmp_path, "syn-order", body=body, files=files), labels
 
 
-class TestFiguresAreOrderedByLabel:
+class TestPictureOrder:
 
-    def test_the_loaded_bundle_orders_figures_by_label(
-            self, out_of_order_bundle):
-        # `bundle.py`'s sort. Dicts preserve insertion order, so this order IS
-        # what every consumer iterating the bundle's crops sees — the prompt
-        # builder's image blocks among them, which walk `figure_bytes`.
-        path, labels = out_of_order_bundle
-        bundle = load_bundle(path)
-        assert list(bundle.figures) == sorted(labels)
-        assert list(bundle.figure_bytes) == sorted(labels)
-        assert list(bundle.figures) != labels, (
-            "the fixture must present the labels out of order, or this test "
-            "passes with the sort removed")
-
-    def test_the_captions_stay_in_lockstep_with_the_figures(
-            self, out_of_order_bundle):
-        # Both are sorted by label so a caption cannot be attached to the
-        # wrong image.
-        path, labels = out_of_order_bundle
-        bundle = load_bundle(path)
-        assert list(bundle.exhibits) == list(bundle.figures)
-        for label, caption in bundle.exhibits.items():
-            assert label in caption
+    def test_the_loaded_paper_keeps_reading_order(self, out_of_order_paper):
+        path, labels = out_of_order_paper
+        paper = load_paper(path)
+        assert list(paper.figure_bytes) == labels
+        assert list(paper.exhibits) == labels
+        for label, caption in paper.exhibits.items():
+            # The caption is markdown, as the rendition writes it.
+            assert label.replace("_", "\\_") in caption
 
     def test_figures_fp_does_not_depend_on_enumeration_order(
-            self, out_of_order_bundle):
-        # `fingerprint.py`'s sort, which is the SECOND one: it sorts the
-        # (label, sha256) pairs itself rather than trusting the order it was
-        # handed. Feeding it a deliberately shuffled mapping is what separates
-        # the two — with this sort removed, the fingerprint would move.
-        path, labels = out_of_order_bundle
-        bundle = load_bundle(path)
-        as_loaded = bundle_fingerprint(bundle)["figures_fp"]
+            self, out_of_order_paper):
+        path, labels = out_of_order_paper
+        paper = load_paper(path)
+        as_loaded = paper_fingerprint(paper)["figures_fp"]
+        shuffled = dataclasses.replace(paper, figure_bytes={
+            label: paper.figure_bytes[label]
+            for label in reversed(list(paper.figure_bytes))})
+        assert list(shuffled.figure_bytes) != list(paper.figure_bytes)
+        assert paper_fingerprint(shuffled)["figures_fp"] == as_loaded
 
-        shuffled = type(bundle)(
-            **{**{f.name: getattr(bundle, f.name)
-                  for f in bundle.__dataclass_fields__.values()},
-               "figure_bytes": {
-                   label: bundle.figure_bytes[label]
-                   for label in reversed(list(bundle.figure_bytes))}})
-        assert list(shuffled.figure_bytes) != list(bundle.figure_bytes)
-        assert bundle_fingerprint(shuffled)["figures_fp"] == as_loaded
-
-    def test_the_fingerprint_still_moves_when_a_figure_moves(
-            self, out_of_order_bundle):
-        # The pair to the test above: order-independence must not be
-        # insensitivity. Re-cropping one figure moves `figures_fp`.
-        path, labels = out_of_order_bundle
-        before = bundle_fingerprint(load_bundle(path))["figures_fp"]
-        (path / "figures" / "fig_b.png").write_bytes(_PNG + b"recropped")
-        assert bundle_fingerprint(load_bundle(path))["figures_fp"] != before
+    def test_the_fingerprint_still_moves_when_a_picture_moves(
+            self, out_of_order_paper):
+        path, labels = out_of_order_paper
+        before = paper_fingerprint(load_paper(path))["figures_fp"]
+        (path / "fig_b.png").write_bytes(_PNG + b"recropped")
+        assert paper_fingerprint(load_paper(path))["figures_fp"] != before

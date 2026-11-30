@@ -32,7 +32,7 @@ import pytest
 
 from direktoro import Thinking
 from meltiro import cli, orchestrator
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig, check_one_field, run_checker_batch
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import (
@@ -53,9 +53,9 @@ def _pipeline(config_dir):
     return dict(load_config_bundle(config_dir).pipeline)
 
 
-def _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg, **args_over):
+def _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg, **args_over):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(str(bundle_minimal_dir))
+    bundle = load_paper(str(paper_minimal_dir))
     return cli._build_orchestrator(
         config, bundle, tmp_path / "runs", loop_cfg, _args(**args_over))
 
@@ -92,7 +92,7 @@ class TestABlockReachesItsOwnRoleIntact:
     """
 
     def test_the_thinking_fields_of_a_block_reach_direktoros_own_types(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # A block mixes sampling controls and thinking fields freely, and the
         # split is direktoro's: the thinking half arrives as a `Thinking`, the
         # sampling half as the mapping the resolver takes.
@@ -101,22 +101,22 @@ class TestABlockReachesItsOwnRoleIntact:
             "thinking_mode": "adaptive", "thinking_effort": "high"}
         loop_cfg["review_decoding"] = {"thinking_effort": "low"}
         loop_cfg["checker_decoding"] = {"thinking_mode": "disabled"}
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.thinking == Thinking(mode="adaptive", effort="high")
         assert orch.review_thinking == Thinking(effort="low")
         assert orch.checker_config.thinking == Thinking(mode="disabled")
 
     def test_a_block_naming_both_halves_splits_into_both(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["checker_decoding"] = {
             "temperature": 0.2, "thinking_mode": "disabled"}
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.sampling == {"temperature": 0.2}
         assert orch.checker_config.thinking == Thinking(mode="disabled")
 
     def test_a_role_that_names_nothing_gets_nothing(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # No block on any role: no thinking spec anywhere, so nothing is sent
         # and every model's own default behaviour stands. Nothing is taken
         # from another role either.
@@ -124,7 +124,7 @@ class TestABlockReachesItsOwnRoleIntact:
         loop_cfg["extractor_decoding"] = {"thinking_effort": "low"}
         loop_cfg.pop("review_decoding", None)
         loop_cfg.pop("checker_decoding", None)
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.review_thinking is None
         assert orch.checker_config.thinking is None
         # One spelling of "specified nothing" on every role, so no consumer
@@ -133,14 +133,14 @@ class TestABlockReachesItsOwnRoleIntact:
         assert orch.checker_config.sampling is None
 
     def test_a_checker_blocks_effort_reaches_the_params_it_is_judged_by(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # Not the config object but the resolved params: the block is only
         # really wired if it reaches what the adapter sends and what
         # `checker_fp` folds in, which are the same dict by construction.
         loop_cfg = _pipeline(config_dir)
         loop_cfg["checker_decoding"] = {"thinking_effort": "low"}
         loop_cfg["checker_max_tokens"] = 4096
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
 
         assert orch._decoding_params_meta()["checker"] == {
             "max_tokens": 4096, "output_config": {"effort": "low"}}
@@ -149,7 +149,7 @@ class TestABlockReachesItsOwnRoleIntact:
         assert '"effort":"low"' in orch.checker_config.call_identity()
 
     def test_two_spellings_of_one_temperature_share_a_checker_fp(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # `0` and `0.0` are one intent written two ways, and the resolved value
         # folds into call identity byte-for-byte, so a bundle written either
         # way must fingerprint the same. direktoro normalises the float-valued
@@ -158,7 +158,7 @@ class TestABlockReachesItsOwnRoleIntact:
         def _fp(value, name):
             loop_cfg = _pipeline(config_dir)
             loop_cfg["checker_decoding"] = {"temperature": value}
-            orch = _orch(config_dir, bundle_minimal_dir, tmp_path / name,
+            orch = _orch(config_dir, paper_minimal_dir, tmp_path / name,
                          loop_cfg)
             return orch._compute_checker_fp()
 
@@ -173,21 +173,21 @@ class TestABlockTheEndpointWouldRefuseStopsTheRun:
     """
 
     def test_an_unknown_key_inside_a_block_names_the_block(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # A misspelled control would otherwise be dropped in silence: absent
         # from the wire, absent from the fingerprint, and present in the
         # bundle a reader believes describes the run.
         loop_cfg = _pipeline(config_dir)
         loop_cfg["extractor_decoding"] = {"temprature": 0.5}
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         err = capsys.readouterr().err
         assert "extractor_decoding" in err
         assert "temprature" in err
 
     def test_a_disabled_roles_block_is_checked_too(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # The reviewer is off, so nothing in its block would ever be sent —
         # but a typo there is still a typo, and saying nothing about it leaves
         # a key that will do nothing when the stage is turned back on.
@@ -195,19 +195,19 @@ class TestABlockTheEndpointWouldRefuseStopsTheRun:
         loop_cfg["final_review"] = False
         loop_cfg["review_decoding"] = {"temprature": 0.5}
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         assert "review_decoding" in capsys.readouterr().err
 
     def test_a_thinking_value_no_mode_exists_for_names_the_block(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # A key the split accepts carrying a value nothing accepts. Caught as
         # the block is split, so the report names the block rather than the
         # role's model, which is not the thing that is wrong.
         loop_cfg = _pipeline(config_dir)
         loop_cfg["checker_decoding"] = {"thinking_mode": "sometimes"}
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         err = capsys.readouterr().err
         assert "checker_decoding" in err
@@ -215,7 +215,7 @@ class TestABlockTheEndpointWouldRefuseStopsTheRun:
 
     @pytest.mark.parametrize("role", ["extractor", "review", "checker"])
     def test_an_effort_the_model_does_not_have_is_refused(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys, role):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys, role):
         # The effort ladder is per model, and this one does not carry this
         # level. Every enabled role is resolved against the registry at
         # startup on the same terms, so the reviewer's block is refused before
@@ -225,14 +225,14 @@ class TestABlockTheEndpointWouldRefuseStopsTheRun:
         loop_cfg[f"{role}_model"] = "claude-sonnet-4-6"
         loop_cfg[f"{role}_decoding"] = {"thinking_effort": "xhigh"}
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         err = capsys.readouterr().err
         assert f"{role} role" in err
         assert "xhigh" in err
 
     def test_sampling_alongside_active_thinking_is_refused(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # This model takes a temperature, and takes adaptive thinking, and
         # returns a 400 for a request carrying both. Neither half is dropped:
         # which of the two a run needs is a scientific decision, so the
@@ -242,7 +242,7 @@ class TestABlockTheEndpointWouldRefuseStopsTheRun:
             "temperature": 0.0, "thinking_mode": "adaptive"}
         loop_cfg["checker_max_tokens"] = 4096
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         captured = capsys.readouterr()
         assert "checker role" in captured.err
@@ -253,7 +253,7 @@ class TestABlockTheEndpointWouldRefuseStopsTheRun:
         assert "Pricing" not in captured.out
 
     def test_a_cap_a_thinking_call_cannot_answer_within_is_refused(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # The cap covers the reasoning and the answer together, so a thinking
         # role under a small cap spends the whole budget reasoning and returns
         # nothing usable — while still being billed. The floor the refusal
@@ -264,7 +264,7 @@ class TestABlockTheEndpointWouldRefuseStopsTheRun:
         loop_cfg["checker_decoding"] = {"thinking_mode": "adaptive"}
         loop_cfg["checker_max_tokens"] = 1024
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         err = capsys.readouterr().err
         assert "1024" in err
@@ -309,32 +309,32 @@ class TestEveryEnabledRoleStatesItsCap:
 
     @pytest.mark.parametrize("role", ["extractor", "review", "checker"])
     def test_a_missing_cap_for_an_enabled_role_names_the_key(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys, role):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys, role):
         loop_cfg = _pipeline(config_dir)
         loop_cfg.pop(f"{role}_max_tokens", None)
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         assert f"{role}_max_tokens" in capsys.readouterr().err
 
     def test_a_disabled_reviewer_needs_no_cap(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["final_review"] = False
         loop_cfg.pop("review_max_tokens", None)
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.review_max_tokens is None
 
     def test_a_disabled_checker_needs_no_cap(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["max_checks_per_field"] = 0
         loop_cfg.pop("checker_max_tokens", None)
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.checker_config.max_tokens is None
 
     def test_a_disabled_reviewers_call_is_never_resolved(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # The other half of needing no cap: a stage that makes no calls has no
         # call to check, so nothing asks the registry whether it could be made.
         # Resolving it anyway would demand a workable block and a cap for a
@@ -344,40 +344,40 @@ class TestEveryEnabledRoleStatesItsCap:
         loop_cfg["review_model"] = "claude-opus-4-7"   # not any other role's
         loop_cfg.pop("review_max_tokens", None)
         asked = _resolution_spy(monkeypatch)
-        _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert loop_cfg["extractor_model"] in asked   # the spy saw the run
         assert "claude-opus-4-7" not in asked
 
     def test_a_disabled_checkers_call_is_never_resolved(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["max_checks_per_field"] = 0
         loop_cfg.pop("checker_max_tokens", None)
         asked = _resolution_spy(monkeypatch)
-        _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert loop_cfg["extractor_model"] in asked   # the spy saw the run
         assert loop_cfg["checker_model"] not in asked
 
     def test_the_stated_cap_reaches_the_role(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         loop_cfg = _pipeline(config_dir)
         loop_cfg["extractor_max_tokens"] = 16384
         loop_cfg["review_max_tokens"] = 8192
         loop_cfg["checker_max_tokens"] = 2048
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert orch.extractor_max_tokens == 16384
         assert orch.review_max_tokens == 8192
         assert orch.checker_config.max_tokens == 2048
 
     @pytest.mark.parametrize("bad", [4096.0, "4096", True])
     def test_a_cap_that_is_not_a_plain_integer_is_refused(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys, bad):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys, bad):
         # Coercing would put a number in the run record that the bundle does
         # not say, and a bool is not a budget however it multiplies.
         loop_cfg = _pipeline(config_dir)
         loop_cfg["extractor_max_tokens"] = bad
         with pytest.raises(SystemExit) as excinfo:
-            _orch(config_dir, bundle_minimal_dir, tmp_path, loop_cfg)
+            _orch(config_dir, paper_minimal_dir, tmp_path, loop_cfg)
         assert excinfo.value.code == 1
         assert "extractor_max_tokens" in capsys.readouterr().err
 
@@ -396,10 +396,10 @@ class TestTheLibraryRefusesOnItsOwn:
     """
 
     def test_an_unknown_model_id_is_refused_naming_its_role(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         from meltiro.config_bundle import load_config_bundle
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(bundle_minimal_dir)
+        bundle = load_paper(paper_minimal_dir)
         with pytest.raises(AgenticExtractionError,
                            match=r"review role .*no-such-model"):
             Orchestrator(
@@ -418,35 +418,35 @@ class TestTheLibraryRefusesOnItsOwn:
         base.update(over)
         return base
 
-    def _build(self, config_dir, bundle_minimal_dir, tmp_path, **over):
+    def _build(self, config_dir, paper_minimal_dir, tmp_path, **over):
         return Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_minimal_dir),
+            load_config_bundle(config_dir), load_paper(paper_minimal_dir),
             tmp_path / "runs", **self._kwargs(**over))
 
     def test_an_extractor_with_no_cap_is_refused(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         with pytest.raises(AgenticExtractionError,
                            match="extractor_max_tokens"):
-            self._build(config_dir, bundle_minimal_dir, tmp_path,
+            self._build(config_dir, paper_minimal_dir, tmp_path,
                         extractor_max_tokens=None)
 
     def test_a_reviewer_that_will_run_needs_its_own_cap(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         with pytest.raises(AgenticExtractionError, match="review_max_tokens"):
-            self._build(config_dir, bundle_minimal_dir, tmp_path,
+            self._build(config_dir, paper_minimal_dir, tmp_path,
                         final_review=True, review_max_tokens=None)
 
     def test_a_block_the_endpoint_would_refuse_is_refused_here_too(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         with pytest.raises(AgenticExtractionError, match="extractor role"):
-            self._build(config_dir, bundle_minimal_dir, tmp_path,
+            self._build(config_dir, paper_minimal_dir, tmp_path,
                         extractor_model="claude-sonnet-4-6",
                         thinking=Thinking(effort="xhigh"))
 
     def test_a_starving_cap_is_refused_here_too(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         with pytest.raises(AgenticExtractionError, match="2048"):
-            self._build(config_dir, bundle_minimal_dir, tmp_path,
+            self._build(config_dir, paper_minimal_dir, tmp_path,
                         extractor_max_tokens=1024,
                         thinking=Thinking(mode="adaptive"))
 

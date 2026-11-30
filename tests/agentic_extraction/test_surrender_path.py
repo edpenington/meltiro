@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import ResumeRefused
@@ -123,7 +123,7 @@ def test_extractor_loop_returns_abandoned(
 
 def _extractor_only_orch(config_dir, bundle_dir, out_dir):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model="claude-opus-4-8",
@@ -136,9 +136,9 @@ def _extractor_only_orch(config_dir, bundle_dir, out_dir):
 
 
 def test_run_surrenders_to_failed_validation(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out_dir = tmp_path / "runs"
-    orch = _extractor_only_orch(config_dir, bundle_minimal_dir, out_dir)
+    orch = _extractor_only_orch(config_dir, paper_minimal_dir, out_dir)
     orch.prepare_new_session()
     orch._adapter_for_role = lambda role: object()
 
@@ -178,7 +178,7 @@ def test_run_surrenders_to_failed_validation(
 
 
 def test_failed_validation_session_not_resumable(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A surrendered session is terminal: its status is not in_progress, so
     # find_in_progress ignores it AND a direct resume is refused. Both halves
     # are asserted, because they are different gates. `find_in_progress` is a
@@ -188,7 +188,7 @@ def test_failed_validation_session_not_resumable(
     # judgement that no honest extraction is possible from these inputs, so
     # continuing the same conversation would be resuming past the finding.
     out_dir = tmp_path / "runs"
-    orch = _extractor_only_orch(config_dir, bundle_minimal_dir, out_dir)
+    orch = _extractor_only_orch(config_dir, paper_minimal_dir, out_dir)
     orch.prepare_new_session()
     session_dir = orch.session.session_dir
     orch._adapter_for_role = lambda role: object()

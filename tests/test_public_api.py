@@ -19,8 +19,8 @@ EXPECTED = {
     "ValidationResult",
     "load_config_bundle",
     "ConfigBundle",
-    "load_bundle",
-    "PaperBundle",
+    "load_paper",
+    "Paper",
     "RUN_STATUSES",
     "TERMINAL_STATUSES",
     "VALIDATED_STATUSES",
@@ -51,7 +51,7 @@ def test_star_import_binds_every_name():
 def test_exports_are_the_module_objects():
     # Each re-export must be the same object its defining module exposes, so
     # the package root and the internal path never drift.
-    from meltiro import bundle, config_bundle, statuses, validators
+    from meltiro import config_bundle, paper, statuses, validators
 
     assert meltiro.validate_value is validators.validate_value
     assert meltiro.validate_extraction_output is \
@@ -59,8 +59,8 @@ def test_exports_are_the_module_objects():
     assert meltiro.ValidationResult is validators.ValidationResult
     assert meltiro.load_config_bundle is config_bundle.load_config_bundle
     assert meltiro.ConfigBundle is config_bundle.ConfigBundle
-    assert meltiro.load_bundle is bundle.load_bundle
-    assert meltiro.PaperBundle is bundle.PaperBundle
+    assert meltiro.load_paper is paper.load_paper
+    assert meltiro.Paper is paper.Paper
     assert meltiro.RUN_STATUSES is statuses.RUN_STATUSES
     assert meltiro.TERMINAL_STATUSES is statuses.TERMINAL_STATUSES
     assert meltiro.VALIDATED_STATUSES is statuses.VALIDATED_STATUSES

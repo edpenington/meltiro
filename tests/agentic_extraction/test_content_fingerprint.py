@@ -15,7 +15,7 @@ reconstructs its `config_fp` from the bundle's `reference_lists_hash`, proving
 that value is exactly the one the run folds in.
 """
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.fingerprint import (
@@ -115,20 +115,20 @@ class TestMatchesOrchestrator:
     """Both paths produce identical component values."""
 
     def test_template_hash_matches_recorded_run(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         cb = load_config_bundle(config_dir)
         orch = _dry_run_orchestrator(
-            cb, load_bundle(bundle_minimal_dir), tmp_path / "runs")
+            cb, load_paper(paper_minimal_dir), tmp_path / "runs")
         assert orch.session.meta["template_hash"] == cb.template_hash
 
     def test_reference_hash_is_the_one_folded_into_config_fp(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         # Rebuild the run's config_fp from the bundle's reference_lists_hash.
         # Equality proves the bundle exposes exactly the ref hash the run
         # folds in, not a parallel re-derivation that could drift.
         cb = load_config_bundle(config_dir)
         orch = _dry_run_orchestrator(
-            cb, load_bundle(bundle_minimal_dir), tmp_path / "runs")
+            cb, load_paper(paper_minimal_dir), tmp_path / "runs")
         meta = orch.session.meta
         loop = cb.pipeline
         ext_dec = resolved_decoding_params(
@@ -250,12 +250,12 @@ class TestTheTwoPathsShareTheirDEFAULTS:
             extractor_model=None, review_model=None, checker_model=None,
             diagnostics="standard", dry_run=True, out=None)
         return cli._build_orchestrator(
-            config, load_bundle(bundle_dir), out_dir, config.pipeline, args)
+            config, load_paper(bundle_dir), out_dir, config.pipeline, args)
 
     def test_the_cli_resolves_what_the_bundle_fingerprinted(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         config = load_config_bundle(self._stripped(tmp_path, config_dir))
-        orch = self._cli_orchestrator(config, bundle_minimal_dir,
+        orch = self._cli_orchestrator(config, paper_minimal_dir,
                                       tmp_path / "runs")
 
         # The CLI's resolved values, against the loader's own defaults for the
@@ -266,12 +266,12 @@ class TestTheTwoPathsShareTheirDEFAULTS:
         assert orch.checker_config.context_chars == DEFAULT_CONTEXT_CHARS
 
     def test_the_run_records_the_instrument_the_bundle_printed(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         # The end of the same argument, stated as the equality that matters:
         # `meltiro fingerprint` over this directory prints the value a run of
         # it records. A drifted default on either side breaks this.
         config = load_config_bundle(self._stripped(tmp_path, config_dir))
-        orch = self._cli_orchestrator(config, bundle_minimal_dir,
+        orch = self._cli_orchestrator(config, paper_minimal_dir,
                                       tmp_path / "runs")
         assert orch.instrument.fingerprint(
             tool_hash=tool_set_hash(all_tool_definitions(orch.template)),

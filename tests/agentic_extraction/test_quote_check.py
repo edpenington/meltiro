@@ -53,6 +53,8 @@ retry loop.
 
 import time
 
+import pytest
+
 from meltiro.quote_check import (
     _check_evidence_tags,
     find_quote,
@@ -1042,3 +1044,43 @@ class TestNearestTextSuggestion:
             assert suggest_nearest_text(quote, paper) is not None
         elapsed = time.perf_counter() - started
         assert elapsed < 5.0, f"{len(quotes)} long quotes took {elapsed:.2f}s"
+
+
+class TestTheRenditionsEncodingsAreRead:
+    """alteksto's rendition escapes markdown punctuation and writes a table's
+    `<`, `>` and `&` as character references. Each encodes one literal
+    character, so a quote matches whether it copies the encoding or the
+    character, and the position reported is the paper's own."""
+
+    PAPER = ("The odds ratio was 0.42 \\[0.21–0.84\\] at a cost of "
+             "\\$12,000 per unit.\n\n<table>\n<tbody>\n"
+             "<tr><td>Low (score &lt; 6)</td><td>230</td></tr>\n"
+             "</tbody>\n</table>\n")
+
+    @pytest.mark.parametrize("quote", [
+        "0.42 [0.21–0.84]",
+        "0.42 \\[0.21–0.84\\]",
+        "$12,000 per unit",
+        "Low (score < 6)",
+        "Low (score &lt; 6)",
+    ])
+    def test_it_matches_either_spelling(self, quote):
+        match = locate_quote(quote, self.PAPER)
+        assert match and match.tier == "direct", quote
+        assert match.start is not None
+
+    def test_the_span_is_the_papers_own_text(self):
+        match = locate_quote("Low (score < 6)", self.PAPER)
+        assert self.PAPER[match.start:match.end] == "Low (score &lt; 6)"
+
+    def test_emphasis_is_still_not_read(self):
+        assert not find_quote("N = 42", "a sample of *N* = 42 units")
+
+    def test_a_suggestion_is_given_as_a_reader_reads_it(self):
+        assert suggest_nearest_text(
+            "Low (score < 7)", self.PAPER) == "Low (score < 6)"
+
+    def test_a_suggestion_from_a_cell_stops_at_the_cell(self):
+        paper = ("<table>\n<tbody>\n<tr><td>A</td><td>139 (23.6)</td>"
+                 "<td>B</td></tr>\n</tbody>\n</table>\n")
+        assert suggest_nearest_text("139 (23.6%)", paper) == "139 (23.6)"

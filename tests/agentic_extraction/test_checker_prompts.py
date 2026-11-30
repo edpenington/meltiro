@@ -360,7 +360,7 @@ class TestTheLabelACitationSpells:
     """The checker resolves a citation the way every other consumer does.
 
     A model writes a label as it reads it, so `Table_01`, `TABLE_01` and a
-    spaced `<img> table_01 </img>` are one citation. `bundle.normalise_label`
+    spaced `<img> table_01 </img>` are one citation. `paper.normalise_label`
     is what a label MEANS here, and the attach lookup goes through it on both
     sides: a comparison of its own would resolve a citation the dispatcher had
     already admitted to no crop at all, and the checker would then be told an
@@ -374,13 +374,13 @@ class TestTheLabelACitationSpells:
                           " Table_01 ", "\ttable_01\n"]
 
     def _orch(self, config_dir, bundle_dir, out_dir):
-        from meltiro.bundle import load_bundle
+        from meltiro.paper import load_paper
         from meltiro.checker import CheckerConfig
         from meltiro.config_bundle import load_config_bundle
         from meltiro.orchestrator import Orchestrator
 
         orch = Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+            load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
             extractor_model="claude-opus-4-8",
             checker_config=CheckerConfig(max_tokens=1024,
                                          checker_model="claude-sonnet-4-6",
@@ -405,24 +405,24 @@ class TestTheLabelACitationSpells:
         return calls[0]["user_message_blocks"]
 
     def test_every_spelling_of_one_label_attaches_the_crop(
-            self, config_dir, mixed_case_paper, tmp_path, stage_keys,
+            self, config_dir, paper_minimal_dir, tmp_path, stage_keys,
             attached_crops):
-        crop = (mixed_case_paper / "figures" / "Table_01.png").read_bytes()
+        crop = (paper_minimal_dir / "table_01.png").read_bytes()
         for index, evidence in enumerate(self.EVIDENCE_SPELLINGS):
             blocks = self._checker_blocks(
-                config_dir, mixed_case_paper, tmp_path / f"runs-{index}",
+                config_dir, paper_minimal_dir, tmp_path / f"runs-{index}",
                 evidence)
             assert [png for _, png in attached_crops(blocks)] == [crop], \
                 evidence
 
     def test_the_label_block_spells_it_as_the_evidence_line_does(
-            self, config_dir, mixed_case_paper, tmp_path, stage_keys,
+            self, config_dir, paper_minimal_dir, tmp_path, stage_keys,
             attached_crops):
         # One label, one spelling in one message: the evidence line names the
         # label the extractor wrote, and the block above the crop names the
         # same string or a reader sees two exhibits.
         blocks = self._checker_blocks(
-            config_dir, mixed_case_paper, tmp_path / "runs", "TABLE_01")
+            config_dir, paper_minimal_dir, tmp_path / "runs", "TABLE_01")
         assert [label for label, _ in attached_crops(blocks)] == ["TABLE_01"]
         body = next(b["text"] for b in blocks if b.get("type") == "text"
                     and "Field under review" in b["text"])
@@ -489,7 +489,7 @@ class TestTheCheckerIsToldWhereItsCropIs:
             "<img>table_02</img>", {"table_02": b"\x89PNG\r\n\x1a\n"})
         first_image, question, text = self._positions(blocks)
         assert first_image < question
-        assert "the cropped image is attached above" in text
+        assert "the image is attached above" in text
         assert "attached below" not in text
 
     def test_several_citations(self, synthetic_template,
@@ -502,5 +502,5 @@ class TestTheCheckerIsToldWhereItsCropIs:
         first_image, question, text = self._positions(blocks)
         assert first_image < question
         assert sum(1 for b in blocks if b.get("type") == "image") == 2
-        assert "cropped images attached above" in text
+        assert "images attached above" in text
         assert "attached below" not in text

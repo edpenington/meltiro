@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 from direktoro import build_adapter
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
@@ -33,7 +33,7 @@ def _prepared_orch(config_dir, bundle_dir, out_dir, *,
                    max_tool_calls=100):
     """Construct an Orchestrator and run prepare_new_session (no network)."""
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     orch = Orchestrator(
         config, bundle, out_dir,
         extractor_model="claude-opus-4-7",
@@ -54,8 +54,8 @@ def _fps(orch):
 
 
 def test_review_fp_and_model_recorded_in_meta(
-        config_dir, bundle_minimal_dir, tmp_path):
-    orch = _prepared_orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        config_dir, paper_minimal_dir, tmp_path):
+    orch = _prepared_orch(config_dir, paper_minimal_dir, tmp_path / "runs")
     m = orch.session.meta
     assert m["review_fp"].startswith("review_fp:")
     assert m["review_model"] == "claude-opus-4-7"
@@ -65,11 +65,11 @@ def test_review_fp_and_model_recorded_in_meta(
 
 
 def test_editing_review_prompt_moves_only_review_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     cfg = tmp_path / "config"
     shutil.copytree(config_dir, cfg)
 
-    orch_a = _prepared_orch(cfg, bundle_minimal_dir, tmp_path / "a")
+    orch_a = _prepared_orch(cfg, paper_minimal_dir, tmp_path / "a")
     config_a, checker_a, review_a = _fps(orch_a)
 
     review_prompt = cfg / "prompts" / "review_system.md"
@@ -78,7 +78,7 @@ def test_editing_review_prompt_moves_only_review_fp(
         + "\n\nExtra reviewer guidance appended for the test.\n",
         encoding="utf-8")
 
-    orch_b = _prepared_orch(cfg, bundle_minimal_dir, tmp_path / "b")
+    orch_b = _prepared_orch(cfg, paper_minimal_dir, tmp_path / "b")
     config_b, checker_b, review_b = _fps(orch_b)
 
     assert review_a != review_b          # the review prompt changed
@@ -87,12 +87,12 @@ def test_editing_review_prompt_moves_only_review_fp(
 
 
 def test_changing_review_model_moves_only_review_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     orch_a = _prepared_orch(
-        config_dir, bundle_minimal_dir, tmp_path / "a",
+        config_dir, paper_minimal_dir, tmp_path / "a",
         review_model="claude-opus-4-7")
     orch_b = _prepared_orch(
-        config_dir, bundle_minimal_dir, tmp_path / "b",
+        config_dir, paper_minimal_dir, tmp_path / "b",
         review_model="claude-sonnet-4-6")
 
     config_a, checker_a, review_a = _fps(orch_a)
@@ -104,12 +104,12 @@ def test_changing_review_model_moves_only_review_fp(
 
 
 def test_changing_review_max_tokens_moves_only_review_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     orch_a = _prepared_orch(
-        config_dir, bundle_minimal_dir, tmp_path / "a",
+        config_dir, paper_minimal_dir, tmp_path / "a",
         review_max_tokens=4096)
     orch_b = _prepared_orch(
-        config_dir, bundle_minimal_dir, tmp_path / "b",
+        config_dir, paper_minimal_dir, tmp_path / "b",
         review_max_tokens=8192)
 
     config_a, checker_a, review_a = _fps(orch_a)
@@ -121,16 +121,16 @@ def test_changing_review_max_tokens_moves_only_review_fp(
 
 
 def test_changing_the_tool_call_cap_does_not_move_config_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # The tool-call cap is an operational bound recorded in meta, not config
     # identity. It rides in no fingerprint, so changing it must NOT move
     # config_fp (nor review_fp): a resume under a different cap is accepted,
     # and the two runs share a session namespace. This is the review-stage twin
     # of the extractor's cap-out-of-fingerprint stability test.
     orch_a = _prepared_orch(
-        config_dir, bundle_minimal_dir, tmp_path / "a", max_tool_calls=100)
+        config_dir, paper_minimal_dir, tmp_path / "a", max_tool_calls=100)
     orch_b = _prepared_orch(
-        config_dir, bundle_minimal_dir, tmp_path / "b", max_tool_calls=999)
+        config_dir, paper_minimal_dir, tmp_path / "b", max_tool_calls=999)
 
     assert orch_a.session.meta["config_fp"] == \
         orch_b.session.meta["config_fp"]
@@ -173,9 +173,9 @@ class _CaptureClient:
 
 
 def test_review_call_uses_configured_review_max_tokens(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     orch = _prepared_orch(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         review_max_tokens=4096, extractor_max_tokens=32768)
 
     sink = {}

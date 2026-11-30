@@ -30,7 +30,7 @@ import json
 import pytest
 from direktoro import ProviderAccountError, ProviderError
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
@@ -56,7 +56,7 @@ SPENT = (
 
 def _orch(config_dir, bundle_dir, out_dir, *, final_review=False):
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(
             max_tokens=1024, checker_model="claude-sonnet-4-6"),
@@ -83,9 +83,9 @@ def _events(session_dir):
 # ---------------------------------------------------------------------------
 
 def test_an_account_refusal_pauses_instead_of_finalising(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     def _refused():
@@ -118,13 +118,13 @@ def test_an_account_refusal_pauses_instead_of_finalising(
 
 
 def test_an_ordinary_provider_error_still_ends_the_run(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The load-bearing negative. A malformed request cannot be fixed by
     # waiting either, so "is it retryable" is the wrong axis and the pause
     # must key on the account class alone. A run that paused here would resume
     # into the same refusal for ever, because a resume sends the same inputs.
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     def _refused():
@@ -144,12 +144,12 @@ def test_an_ordinary_provider_error_still_ends_the_run(
 # ---------------------------------------------------------------------------
 
 def test_the_review_leg_pauses_rather_than_flattening_the_refusal(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     # `_review_loop` catches Exception around its provider call and returns
     # ("error", ...), which run() finalises. An account refusal has to reach
     # run() as itself, so the loop lets this one class through.
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    orch = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -173,11 +173,11 @@ def test_the_review_leg_pauses_rather_than_flattening_the_refusal(
 
 
 def test_an_ordinary_review_failure_still_ends_the_run(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The same negative on the review leg: everything the reviewer's catch-all
     # already handled keeps being handled by it.
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    orch = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -197,14 +197,14 @@ def test_an_ordinary_review_failure_still_ends_the_run(
 # ---------------------------------------------------------------------------
 
 def test_the_operator_reads_the_providers_sentence_not_the_envelope(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     # direktoro parses the body once, in the place that holds it, so the note
     # can name the instruction rather than an SDK envelope wrapped round a
     # stringified dict. The event keeps both: the envelope carries the status
     # and the type/code a methods record may want, and it can be THINNER than
     # the sentence beside it, so neither subsumes the other.
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     sentence = "You have no credits remaining. Add credits to continue."
@@ -224,12 +224,12 @@ def test_the_operator_reads_the_providers_sentence_not_the_envelope(
 
 
 def test_a_refusal_no_provider_spoke_falls_back_to_the_envelope(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, capsys):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, capsys):
     # `provider_message` is None whenever no provider actually said anything.
     # A note with a blank where the reason goes would be worse than an ugly
     # one, so the fallback is load-bearing rather than defensive.
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
 
     error = ProviderAccountError(SPENT)
@@ -268,7 +268,7 @@ def _pause_in_review(orch, monkeypatch, *, edit=False):
 
 @pytest.mark.parametrize("edit", [False, True])
 def test_a_review_pause_resumes_into_review_whatever_the_reviewer_touched(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch, edit):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch, edit):
     # The defect this routing exists to avoid. A reviewer that edited before
     # the refusal has cleared the extractor's completion claim, so routing on
     # that claim sent the resume back into the extractor — replaying the whole
@@ -276,7 +276,7 @@ def test_a_review_pause_resumes_into_review_whatever_the_reviewer_touched(
     # reviewer had altered underneath it. The phase is what records which
     # stage the run reached, and it is not moved by an edit.
     out = tmp_path / "runs"
-    first = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    first = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     first.prepare_new_session()
     session_dir = first.session.session_dir
 
@@ -285,7 +285,7 @@ def test_a_review_pause_resumes_into_review_whatever_the_reviewer_touched(
     assert meta["pause_reason"] == "provider_account"
     assert meta["current_phase"] == "final_review"
 
-    second = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    second = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     second.resume_session(session_dir)
     called = []
     monkeypatch.setattr(second, "_extractor_loop",
@@ -298,7 +298,7 @@ def test_a_review_pause_resumes_into_review_whatever_the_reviewer_touched(
 
 
 def test_a_spent_tool_call_cap_cannot_downgrade_the_account_pause(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The cap is tested at the TOP of the extractor loop, so a run can finish
     # `mark_complete_validated` with the cap exactly spent. Re-entering that
     # loop on resume returns `tool_cap_hit` at once: the resume would call no
@@ -308,7 +308,7 @@ def test_a_spent_tool_call_cap_cannot_downgrade_the_account_pause(
     # spent. Routing on the phase never re-enters the loop, so the cap is
     # never consulted and the signal survives.
     out = tmp_path / "runs"
-    first = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    first = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     first.prepare_new_session()
     session_dir = first.session.session_dir
     first.session.meta["tool_call_count"] = first.max_tool_calls
@@ -316,7 +316,7 @@ def test_a_spent_tool_call_cap_cannot_downgrade_the_account_pause(
 
     assert _pause_in_review(first, monkeypatch) == "in_progress"
 
-    second = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    second = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     second.resume_session(session_dir)
     monkeypatch.setattr(second, "_final_review", lambda: "review_clean")
     assert second.run() == "complete"
@@ -326,7 +326,7 @@ def test_a_spent_tool_call_cap_cannot_downgrade_the_account_pause(
 
 
 def test_the_extractors_gate_is_not_applied_to_a_reviewed_extraction(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The reviewer's `mark_complete` is ungated by design; the extractor's is
     # not. A reviewer that deliberately removed a record leaves an extraction
     # the extractor's completeness gate would reject, so a resume that
@@ -334,12 +334,12 @@ def test_the_extractors_gate_is_not_applied_to_a_reviewed_extraction(
     # making a paused-and-resumed run something other than the run it would
     # have been uninterrupted.
     out = tmp_path / "runs"
-    first = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    first = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     first.prepare_new_session()
     session_dir = first.session.session_dir
     assert _pause_in_review(first, monkeypatch, edit=True) == "in_progress"
 
-    second = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    second = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     second.resume_session(session_dir)
     reviewed = []
     monkeypatch.setattr(second, "_extractor_loop",
@@ -352,18 +352,18 @@ def test_the_extractors_gate_is_not_applied_to_a_reviewed_extraction(
 
 
 def test_a_resume_into_a_run_without_the_reviewer_refuses(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # Phase and configuration are recorded in different files, and the one
     # outcome that must not follow from them disagreeing is shipping
     # `complete` an extraction that skipped both stages. The drift gate should
     # make it unreachable; this is what happens if it ever is not.
     out = tmp_path / "runs"
-    first = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    first = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     first.prepare_new_session()
     session_dir = first.session.session_dir
     assert _pause_in_review(first, monkeypatch) == "in_progress"
 
-    second = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    second = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     second.resume_session(session_dir)
     # Reach past the drift gate to the state it exists to prevent.
     second.final_review = False
@@ -372,7 +372,7 @@ def test_a_resume_into_a_run_without_the_reviewer_refuses(
 
 
 def test_the_transcript_reads_the_pause_without_promising_a_resume_point(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # A reviewer-leg pause resumes into a FRESH review conversation, not the
     # one it stopped in, so the note the cap pause writes ("resumed into the
     # same conversation") would be false for exactly the case this was built
@@ -380,7 +380,7 @@ def test_the_transcript_reads_the_pause_without_promising_a_resume_point(
     from meltiro.transcript import render_transcript
 
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, final_review=True)
+    orch = _orch(config_dir, paper_minimal_dir, out, final_review=True)
     orch.prepare_new_session()
     monkeypatch.setattr(orch, "_extractor_loop",
                         lambda: "mark_complete_validated")
@@ -399,17 +399,17 @@ def test_the_transcript_reads_the_pause_without_promising_a_resume_point(
 
 
 def test_a_session_written_before_the_field_existed_resumes_unchanged(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # Absent reads as no claim, which is what such a session was already
     # doing: it re-enters the extractor exactly as it did before.
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     orch.prepare_new_session()
     meta_path = orch.session.session_dir / "diagnostics" / "run.json"
     meta = json.loads(meta_path.read_text())
     meta.pop("mark_complete_flag", None)
     meta_path.write_text(json.dumps(meta))
 
-    reloaded = _orch(config_dir, bundle_minimal_dir, out)
+    reloaded = _orch(config_dir, paper_minimal_dir, out)
     reloaded.resume_session(orch.session.session_dir)
     assert reloaded.extraction_record.mark_complete_flag is False

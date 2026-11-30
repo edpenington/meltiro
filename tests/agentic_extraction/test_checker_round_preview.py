@@ -28,7 +28,7 @@ import shutil
 import pytest
 
 from meltiro import checker_prompts
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.checker_prompts import SAMPLE_MARKER, sample_checker_field
 from meltiro.config_bundle import load_config_bundle
@@ -85,7 +85,7 @@ def _orch(config_dir, bundle_dir, out_dir, *, max_checks_per_field=2,
           dry_run=False):
     """An orchestrator with the reviewer off, so the checker is the subject."""
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(max_tokens=1024, checker_model=CHECKER),
         review_model=None,
@@ -114,17 +114,17 @@ def _copy_bundle(tmp_path, config_dir):
 
 class TestBothArtefactsArePartOfTheReport:
     def test_they_land_beside_the_prompts(self, config_dir,
-                                          bundle_minimal_dir, tmp_path):
-        _, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path)
+                                          paper_minimal_dir, tmp_path):
+        _, report_dir = _report(config_dir, paper_minimal_dir, tmp_path)
         names = {p.name for p in report_dir.iterdir()}
         assert {SCAFFOLD_FILE, SPECIMEN_FILE} <= names
 
     def test_a_checker_off_run_writes_neither(self, config_dir,
-                                              bundle_minimal_dir, tmp_path):
+                                              paper_minimal_dir, tmp_path):
         # The report is one run's, and a stage that does not run contributes
         # nothing to it: a scaffold on disk for a run with no checker would
         # describe a message nothing sends.
-        report, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path,
+        report, report_dir = _report(config_dir, paper_minimal_dir, tmp_path,
                                      max_checks_per_field=0)
         names = {p.name for p in report_dir.iterdir()}
         assert SCAFFOLD_FILE not in names
@@ -133,9 +133,9 @@ class TestBothArtefactsArePartOfTheReport:
         assert report["checker_round_sample"] is None
 
     def test_both_are_printed_untruncated(self, config_dir,
-                                          bundle_minimal_dir, tmp_path,
+                                          paper_minimal_dir, tmp_path,
                                           capsys):
-        report, _ = _report(config_dir, bundle_minimal_dir, tmp_path)
+        report, _ = _report(config_dir, paper_minimal_dir, tmp_path)
         out = capsys.readouterr().out
         assert "=== CHECKER USER SCAFFOLD ===" in out
         assert "=== CHECKER ROUND, ONE SPECIMEN FIELD ===" in out
@@ -143,8 +143,8 @@ class TestBothArtefactsArePartOfTheReport:
         assert report["checker_round_sample"] in out
 
     def test_nothing_is_printed_for_a_checker_that_does_not_run(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
-        _report(config_dir, bundle_minimal_dir, tmp_path,
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
+        _report(config_dir, paper_minimal_dir, tmp_path,
                 max_checks_per_field=0)
         out = capsys.readouterr().out
         assert "CHECKER USER SCAFFOLD" not in out
@@ -157,32 +157,32 @@ class TestBothArtefactsArePartOfTheReport:
 
 class TestTheScaffoldIsTheTextAnAuthorOverrides:
     def test_its_slots_are_left_standing(self, config_dir,
-                                         bundle_minimal_dir, tmp_path):
+                                         paper_minimal_dir, tmp_path):
         # Deliberately not a filled message: the slots are the interface an
         # override is written against, so the artefact that exists to be
         # overridden has to show them.
-        _, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path)
+        _, report_dir = _report(config_dir, paper_minimal_dir, tmp_path)
         text = (report_dir / SCAFFOLD_FILE).read_text(encoding="utf-8")
         for slot in ("{field_path}", "{field_description}", "{value}",
                      "{evidence_block}", "{identity_context}"):
             assert slot in text
 
     def test_an_override_is_what_the_artefact_shows(self, config_dir,
-                                                    bundle_minimal_dir,
+                                                    paper_minimal_dir,
                                                     tmp_path):
         bundle_dir = _copy_bundle(tmp_path, config_dir)
         override_dir = bundle_dir / "prompts" / "partials" / "meltiro"
         override_dir.mkdir(parents=True, exist_ok=True)
         (override_dir / "checker_user.md").write_text(
             "FIELD {field_path}\nVALUE {value}", encoding="utf-8")
-        _, report_dir = _report(bundle_dir, bundle_minimal_dir,
+        _, report_dir = _report(bundle_dir, paper_minimal_dir,
                                 tmp_path / "run")
         text = (report_dir / SCAFFOLD_FILE).read_text(encoding="utf-8")
         assert text.startswith("FIELD {field_path}")
         assert "## Field under review" not in text
 
     def test_the_specimen_is_built_from_that_same_override(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The two artefacts are one text and one filling of it, so an override
         # that changes the first has to change the second.
         bundle_dir = _copy_bundle(tmp_path, config_dir)
@@ -190,7 +190,7 @@ class TestTheScaffoldIsTheTextAnAuthorOverrides:
         override_dir.mkdir(parents=True, exist_ok=True)
         (override_dir / "checker_user.md").write_text(
             "FIELD {field_path}\nVALUE {value}", encoding="utf-8")
-        _, report_dir = _report(bundle_dir, bundle_minimal_dir,
+        _, report_dir = _report(bundle_dir, paper_minimal_dir,
                                 tmp_path / "run")
         specimen = (report_dir / SPECIMEN_FILE).read_text(encoding="utf-8")
         assert specimen.startswith("FIELD study.title")
@@ -203,8 +203,8 @@ class TestTheScaffoldIsTheTextAnAuthorOverrides:
 
 class TestTheSpecimenUsesARealField:
     def test_the_field_and_its_definition_are_the_templates_own(
-            self, config_dir, bundle_minimal_dir, tmp_path):
-        _, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path):
+        _, report_dir = _report(config_dir, paper_minimal_dir, tmp_path)
         text = (report_dir / SPECIMEN_FILE).read_text(encoding="utf-8")
         assert "`study.title`" in text
         assert "Full paper title" in text
@@ -278,13 +278,13 @@ class TestNothingInTheSpecimenReadsAsRealContent:
 
     @pytest.mark.parametrize("slot", FABRICATED_SLOTS)
     def test_each_fabricated_slot_ends_in_the_marker(
-            self, config_dir, bundle_minimal_dir, tmp_path, slot):
+            self, config_dir, paper_minimal_dir, tmp_path, slot):
         """Where a live check would carry the paper's content, the specimen
         carries the engine's, and the last thing an operator reads in that slot
         says so. Ending with it rather than merely containing it is what
         catches content written around a marked constant: a sentence appended
         after the marker leaves the slot finishing on words nothing labels."""
-        _, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path)
+        _, report_dir = _report(config_dir, paper_minimal_dir, tmp_path)
         slots = _rendered_slots(
             (report_dir / SCAFFOLD_FILE).read_text(encoding="utf-8"),
             (report_dir / SPECIMEN_FILE).read_text(encoding="utf-8"))
@@ -296,14 +296,14 @@ class TestNothingInTheSpecimenReadsAsRealContent:
             f"engine's: ...{slots[slot][-120:]!r}")
 
     def test_no_marked_paragraph_trails_off_into_unmarked_content(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         """The same property inside a slot. A slot holds engine framing as
         well as sample content (the quote-context lead-in, the note's
         preamble), and framing carries no marker and needs none. What may not
         happen is a paragraph that IS sample content running on into content
         that is not: once a paragraph carries the marker, the marker is the
         last thing in it."""
-        _, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path)
+        _, report_dir = _report(config_dir, paper_minimal_dir, tmp_path)
         specimen = (report_dir / SPECIMEN_FILE).read_text(encoding="utf-8")
         marked = [p for p in specimen.split("\n\n") if SAMPLE_MARKER in p]
         assert len(marked) >= 4, "too few sample paragraphs to be reading one"
@@ -315,16 +315,16 @@ class TestNothingInTheSpecimenReadsAsRealContent:
     @pytest.mark.parametrize("name", ["_SAMPLE_SUMMARY", "_SAMPLE_QUOTE",
                                       "_SAMPLE_VALUE", "_SAMPLE_NOTE"])
     def test_each_of_them_reaches_the_rendered_round(
-            self, config_dir, bundle_minimal_dir, tmp_path, name):
-        _, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path, name):
+        _, report_dir = _report(config_dir, paper_minimal_dir, tmp_path)
         text = (report_dir / SPECIMEN_FILE).read_text(encoding="utf-8")
         assert getattr(checker_prompts, name) in text
 
     def test_the_quote_is_shown_in_a_window_of_sample_paper_text(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The window is half of what a checker is really given, so a preview
         # that skipped it would show a check narrower than the one that runs.
-        _, report_dir = _report(config_dir, bundle_minimal_dir, tmp_path)
+        _, report_dir = _report(config_dir, paper_minimal_dir, tmp_path)
         text = (report_dir / SPECIMEN_FILE).read_text(encoding="utf-8")
         assert "_The quote in context_" in text
         assert checker_prompts._SAMPLE_PAPER_TEXT.split(". ")[0] in text
@@ -341,25 +341,25 @@ class TestTheSessionRecordsTheScaffoldAndNotTheSpecimen:
         return orch
 
     def test_the_scaffold_is_captured_beside_the_system_prompts(
-            self, config_dir, bundle_minimal_dir, tmp_path):
-        orch = self._session(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path):
+        orch = self._session(config_dir, paper_minimal_dir, tmp_path)
         captured = (orch.session.instrument_dir /
                     "checker_user_scaffold.txt").read_text(encoding="utf-8")
         assert captured == orch.instrument.render_checker_user_scaffold()
         assert "{field_path}" in captured
 
     def test_the_specimen_is_not_captured(self, config_dir,
-                                          bundle_minimal_dir, tmp_path):
+                                          paper_minimal_dir, tmp_path):
         # A run record holds what the run asked. The specimen is an aid to
         # reading the scaffold, and no check was ever asked through it.
-        orch = self._session(config_dir, bundle_minimal_dir, tmp_path)
+        orch = self._session(config_dir, paper_minimal_dir, tmp_path)
         names = {p.name for p in orch.session.instrument_dir.iterdir()}
         assert not [n for n in names if "round" in n or "sample" in n]
 
     def test_a_checker_off_run_captures_no_scaffold(self, config_dir,
-                                                    bundle_minimal_dir,
+                                                    paper_minimal_dir,
                                                     tmp_path):
-        orch = self._session(config_dir, bundle_minimal_dir, tmp_path,
+        orch = self._session(config_dir, paper_minimal_dir, tmp_path,
                              max_checks_per_field=0)
         assert not (orch.session.instrument_dir /
                     "checker_user_scaffold.txt").exists()

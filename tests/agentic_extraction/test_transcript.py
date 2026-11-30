@@ -37,7 +37,7 @@ from direktoro import NormalisedResponse, NormalisedUsage
 from meltiro import checker as checker_mod
 from meltiro import cli
 from meltiro import orchestrator as orch_mod
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CHECKER_TOOL_REPROMPT, CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import SessionError
@@ -54,7 +54,7 @@ EXTRACTOR = "claude-opus-4-8"
 CHECKER = "claude-sonnet-4-6"
 REVIEWER = "claude-opus-4-8"
 
-# A verbatim substring of tests/fixtures/bundle_minimal/text.md, so evidence
+# A verbatim substring of the demo-001 fixture package's text, so evidence
 # citing it passes the quote check and the write lands.
 QUOTE = "A synthetic study of baseline CRT-HD scores"
 SHORT_TITLE = "A synthetic study"
@@ -108,7 +108,7 @@ class _ScriptedAdapter:
 def _orch(config_dir, bundle_dir, out_dir, *, max_checks_per_field=2,
           final_review=False, review_model=None, diagnostics="standard"):
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(checker_model=CHECKER,
                                      max_tokens=1024),
@@ -215,8 +215,8 @@ def _run_session(config_dir, bundle_dir, tmp_path, monkeypatch, *,
 
 
 @pytest.fixture
-def session(config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
-    return _run_session(config_dir, bundle_minimal_dir, tmp_path, monkeypatch)
+def session(config_dir, paper_minimal_dir, tmp_path, monkeypatch):
+    return _run_session(config_dir, paper_minimal_dir, tmp_path, monkeypatch)
 
 
 @pytest.fixture
@@ -557,150 +557,60 @@ class TestItReadsStartToFinish:
         assert "[section 7](#sec-tool-definitions)" in index
         assert "only moved out of the way of the run" in index
 
-    def test_2_6_names_each_exhibit_and_the_text_printed_with_it(self,
-                                                                 session):
-        # The exhibits record is the only durable copy of the manifest's
-        # wording: a label says which crop an `<img>` citation named, the
-        # caption says which table that was, and the footnote says what the
-        # exhibit's own small print qualified — none of which survives the
-        # paper bundle being re-cropped or moved. All of it comes off
-        # `instrument/image_labels.json`, so the section and the file agree.
+    def test_2_6_names_each_picture_and_its_caption(self, session):
+        # The exhibits record is the durable copy of what each picture was
+        # introduced by, so the section and the file agree.
         document = (session.session.session_dir /
                     "diagnostics" / "transcript.md").read_text()
         figures = _between(document, "### 2.6 The figures",
                            "### 2.7 The checker's per-field scaffold")
         exhibits = json.loads((session.session.instrument_dir /
                                "image_labels.json").read_text())
-        assert exhibits, "the fixture bundle attached no exhibit to record"
-        assert "| Label | Document | Caption | Footnote |" in figures
-        recorded_notes = [e["notes"] for e in exhibits if e.get("notes")]
-        assert recorded_notes, "the fixture recorded no exhibit footnote"
+        assert exhibits, "the fixture paper attached no picture to record"
+        assert "| Name | Document | Caption |" in figures
         for exhibit in exhibits:
             assert f"`{exhibit['label']}`" in figures
             assert exhibit["caption"] in figures
-        for note in recorded_notes:
-            assert note in figures
 
-    def test_2_6_says_which_document_each_crop_came_out_of(
-            self, config_dir, bundle_supplemented_dir, tmp_path):
-        """A label does not carry it, and after the run nothing else does.
-
-        The message keeps the article and its supplementary material in
-        separate sections, because a value read from a supplement is a claim
-        about that document; the sections are not in the record, and the
-        bundle directory is not required to still exist.
-        """
-        orch = _orch(config_dir, bundle_supplemented_dir, tmp_path / "runs")
+    def test_2_6_says_which_document_each_picture_came_out_of(
+            self, config_dir, paper_supplemented_dir, tmp_path):
+        orch = _orch(config_dir, paper_supplemented_dir, tmp_path / "runs")
         orch.prepare_new_session()
         figures = _between(render_transcript(orch.session.session_dir),
                            "### 2.6 The figures", "### 2.7 ")
 
-        assert "| Label | Document |" in figures
-        assert "which document each crop came out of" in figures
+        assert "| Name | Document |" in figures
         rows = {line.split("|")[1].strip(): line.split("|")[2].strip()
                 for line in figures.splitlines() if line.startswith("| `")}
         assert rows["`table_01`"] == "the article"
-        assert rows["`supplement_a_table_01`"] == "supplement_a"
+        assert rows["`sup1-table_s1`"] == "sup1"
 
-    def test_2_6_says_whether_each_exhibit_rode_with_its_content_as_text(
-            self, config_dir, bundle_minimal_dir, bundle_supplemented_dir,
-            tmp_path, monkeypatch):
-        """The one question the `transcribed` flag exists to answer.
-
-        A cell a reader is checking was either read as text or resolved off
-        pixels, and after the run the record is the only place that says
-        which. Both answers are asserted, on two bundles, because a column
-        that always prints one of them answers nothing.
-        """
-        def figures_section(bundle_dir, name):
-            orch = _orch(config_dir, bundle_dir, tmp_path / name)
-            orch.prepare_new_session()
-            return _between(render_transcript(orch.session.session_dir),
-                            "### 2.6 The figures", "### 2.7 ")
-
-        transcribed = figures_section(bundle_supplemented_dir, "with-tables")
-        assert "| Content as text |" in transcribed
-        # The bundle transcribes both of its exhibits, so both cells say yes.
-        for label in ("table_01", "supplement_a_table_01"):
-            row = next(line for line in transcribed.splitlines()
-                       if line.startswith(f"| `{label}`"))
-            assert "| yes |" in row, label
-
-        # And a bundle that transcribes nothing says so, in the same column.
-        bare = figures_section(bundle_minimal_dir, "no-tables")
-        assert "| Content as text |" in bare
-        row = next(line for line in bare.splitlines()
-                   if line.startswith("| `table_01`"))
-        assert "| no |" in row
-
-    def test_2_6_gives_the_one_reason_a_run_attaches_no_figures(
-            self, config_dir, bundle_unicode_dir, tmp_path):
-        """A paper supplying no crops, and the sentence a reader is given.
-
-        It is the whole of what section 2.6 says for such a run, so it has to
-        carry the reason as well as the fact: the extractor and the reviewer
-        are shown every exhibit, the checker the one a citation names, and a
-        run whose model cannot read one is refused before it starts, so a
-        bundle supplying none is the only way here.
-        """
-        orch = _orch(config_dir, bundle_unicode_dir, tmp_path / "runs")
+    def test_2_6_says_when_a_paper_has_no_pictures(
+            self, config_dir, paper_unicode_dir, tmp_path):
+        orch = _orch(config_dir, paper_unicode_dir, tmp_path / "runs")
         orch.prepare_new_session()
         figures = _between(render_transcript(orch.session.session_dir),
                            "### 2.6 The figures", "### 2.7 ")
-        assert (
-            "No figures were attached to the extractor's prompt: the paper "
-            "bundle supplies none. The extractor and the reviewer are shown "
-            "every exhibit a bundle supplies and the checker the one a "
-            "citation names, so a run configured with a model that cannot "
-            "read one is refused before it starts — there is no other reason "
-            "this section can be empty."
-        ) in figures
+        assert ("No pictures were attached to the extractor's prompt: the "
+                "paper has none.") in figures
 
     @pytest.mark.parametrize("checks,said", [(2, True), (0, False)])
     def test_2_6_says_a_crop_went_to_the_checker_only_when_one_ran(
-            self, config_dir, bundle_minimal_dir, tmp_path, checks, said):
+            self, config_dir, paper_minimal_dir, tmp_path, checks, said):
         # The sentence describes a call, so it is there for a run that makes
         # one and absent for a run with the checker off: a document saying a
         # crop was sent to a stage that never ran would be describing another
         # run.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                      max_checks_per_field=checks)
         orch.prepare_new_session()
         # Bounded by the next top-level section: with the checker off, the
         # subsections after 2.6 are not the same ones.
         figures = _between(render_transcript(orch.session.session_dir),
                            "### 2.6 The figures", "## 3. The extraction")
-        sentence = ("A field whose evidence cites one of these labels had "
-                    "the crop itself sent to the checker as its evidence.")
+        sentence = ("A field whose evidence cites one of these names had "
+                    "the picture itself sent to the checker as its evidence.")
         assert (sentence in figures) is said
-
-    def test_2_6_tells_no_footnote_apart_from_no_footnotes_recorded(
-            self, session):
-        """A footnote is optional in the format, so its absence has two
-        readings and the cell has to give the right one: an exhibit the paper
-        printed no footnote under is not a session that recorded none.
-        """
-        path = session.session.instrument_dir / "image_labels.json"
-        exhibits = json.loads(path.read_text())
-
-        # Recorded, and null: the paper printed no footnote under this crop.
-        path.write_text(json.dumps([dict(e, notes=None) for e in exhibits]),
-                        encoding="utf-8")
-        figures = _between(render_transcript(session.session.session_dir),
-                           "### 2.6 The figures",
-                           "### 2.7 The checker's per-field scaffold")
-        assert "*(none printed)*" in figures
-        assert "*(not recorded)*" not in figures
-
-        # The key absent altogether: a session that kept no footnotes at all.
-        path.write_text(json.dumps([{k: v for k, v in e.items()
-                                     if k != "notes"} for e in exhibits]),
-                        encoding="utf-8")
-        figures = _between(render_transcript(session.session.session_dir),
-                           "### 2.6 The figures",
-                           "### 2.7 The checker's per-field scaffold")
-        assert "*(not recorded)*" in figures
-        assert "*(none printed)*" not in figures
 
     def test_2_6_reads_an_exhibits_record_that_carries_labels_alone(
             self, session):
@@ -720,7 +630,7 @@ class TestItReadsStartToFinish:
         figures = _between(render_transcript(session.session.session_dir),
                            "### 2.6 The figures",
                            "### 2.7 The checker's per-field scaffold")
-        assert "| Label | Document | Caption | Footnote |" in figures
+        assert "| Name | Document | Caption |" in figures
         for exhibit in exhibits:
             assert f"`{exhibit['label']}`" in figures
         assert "*(not recorded)*" in figures
@@ -765,8 +675,8 @@ class TestItReadsStartToFinish:
 
 class TestDegradesHonestly:
     def test_minimal_says_what_it_cannot_show_rather_than_omitting_it(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
-        orch = _run_session(config_dir, bundle_minimal_dir, tmp_path,
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
+        orch = _run_session(config_dir, paper_minimal_dir, tmp_path,
                             monkeypatch, diagnostics="minimal")
         document = (orch.session.session_dir /
                     "diagnostics" / "transcript.md").read_text()
@@ -801,10 +711,10 @@ class TestDegradesHonestly:
         assert "`standard` does not keep" in document
 
     def test_full_prints_each_checks_rendered_user_message_verbatim(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         """At `full` the wire log is kept, and it is the only place a check's
         rendered user message exists, so the document prints it in full."""
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                      max_checks_per_field=1, diagnostics="full")
         orch.prepare_new_session()
         _drive(orch, [
@@ -855,10 +765,10 @@ class TestDegradesHonestly:
         assert "| Re-asks before a verdict | 1 |" in document
 
     def test_full_labels_no_replay_when_the_reply_could_not_be_replayed(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         """A reply holding a tool call is corrected without being replayed, so
         the re-ask is one message and the document shows one, unlabelled."""
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                      max_checks_per_field=1, diagnostics="full")
         orch.prepare_new_session()
         _drive(orch, [
@@ -885,8 +795,8 @@ class TestDegradesHonestly:
         assert "the correction, as a new user turn:" not in check
 
     def test_a_session_stopped_before_the_review_says_so(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
-        orch = _run_session(config_dir, bundle_minimal_dir, tmp_path,
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
+        orch = _run_session(config_dir, paper_minimal_dir, tmp_path,
                             monkeypatch, final_review=False)
         document = (orch.session.session_dir /
                     "diagnostics" / "transcript.md").read_text()
@@ -1019,10 +929,10 @@ class TestOneCodePath:
         assert path.read_text().startswith("# Transcript: demo-001")
 
     def test_a_paused_run_writes_one_too(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         """A pause is where an operator most needs to read what happened
         before deciding whether to raise the cap."""
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                      max_checks_per_field=1)
         orch.max_tool_calls = 1
         orch.prepare_new_session()
@@ -1534,8 +1444,8 @@ class TestTheTranscriptNamesThePaper:
         document = (session.session.session_dir /
                     "diagnostics" / "transcript.md").read_text()
         meta = session.session.meta
-        for axis in ("bundle_fp", "text_fp", "figures_fp", "manifest_fp",
-                     "tables_fp", "supplements_fp"):
+        for axis in ("paper_fp", "text_fp", "figures_fp", "sidecar_fp",
+                     "supplements_fp"):
             assert f"`{axis}`" in document, axis
             assert meta[axis] in document, axis
 

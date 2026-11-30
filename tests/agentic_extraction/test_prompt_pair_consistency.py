@@ -59,39 +59,40 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 # ---------------------------------------------------------------------------
-# Synthetic papers. Built here rather than borrowed: a shipped bundle's
-# `text.md` carries a sentinel line where each table was, so the markdown-table
-# case has to be constructed (see test_checker_context's module docstring).
+# Synthetic papers, with tables written as the rendition writes them.
 # ---------------------------------------------------------------------------
 
-CAPTION = "Table 2. WDS-9 score and unplanned removal, n (%)."
-HEADER = "| Subgroup | Admitted, n (%) | OR (95% CI) |"
+CAPTION = "**Table 2.** WDS-9 score and unplanned removal, n (%)."
+HEADER = "<tr><th>Subgroup</th><th>Admitted, n (%)</th><th>OR (95% CI)</th></tr>"
 CELL = "118 (35.6)"
-ROW = f"| Whole sample | {CELL} | 1.34 (1.02-1.76) |"
+ROW = f"<tr><td>Whole sample</td><td>{CELL}</td><td>1.34 (1.02-1.76)</td></tr>"
 PROSE_BEFORE = "An earlier paragraph of ordinary prose about the batch."
 
 # Enough filler rows that the header sits far outside any sane character
 # budget: the table rule has to reach it anyway, or it buys nothing.
-FILLER = "".join(f"| Filler {i} | {i} (1.0) | 1.00 |\n" for i in range(300))
+FILLER = "".join(f"<tr><td>Filler {i}</td><td>{i} (1.0)</td><td>1.00</td></tr>\n"
+                 for i in range(300))
+
+
+def _table(*rows):
+    return ("<table>\n<thead>\n" + HEADER + "\n</thead>\n<tbody>\n"
+            + "".join(rows) + "</tbody>\n</table>\n")
+
 
 CAPTION_ABOVE = (
-    f"{PROSE_BEFORE}\n\n{CAPTION}\n\n{HEADER}\n| --- | --- | --- |\n"
-    f"{FILLER}{ROW}\n\nA following paragraph.\n"
+    f"{PROSE_BEFORE}\n\n(t2)=\n{CAPTION}\n\n"
+    + _table(FILLER, ROW + "\n") + "\nA following paragraph.\n"
 )
 # The quoted cell sits at the TOP of this one, so the caption below it is well
-# outside the forward budget. A caption a line or two under a short table does
-# reach the checker, but by ordinary proximity, not by the table rule.
+# outside the forward budget.
 CAPTION_BELOW = (
-    f"{PROSE_BEFORE}\n\n{HEADER}\n| --- | --- | --- |\n{ROW}\n{FILLER}"
-    f"\n{CAPTION}\n"
+    f"{PROSE_BEFORE}\n\n" + _table(ROW + "\n", FILLER) + f"\n{CAPTION}\n"
 )
 CAPTION_IN_PARAGRAPH = (
     f"We report the results below in the next display.\n{CAPTION}\n\n"
-    f"{HEADER}\n| --- | --- | --- |\n{ROW}\n"
+    + _table(ROW + "\n")
 )
-CAPTION_FAR_ABOVE = (
-    f"{CAPTION}\n\n\n\n\n{HEADER}\n| --- | --- | --- |\n{ROW}\n"
-)
+CAPTION_FAR_ABOVE = f"{CAPTION}\n\n\n\n\n" + _table(ROW + "\n")
 PLAIN_PROSE = (
     "The batch was drawn from two test sites. "
     "Fatigue was measured with the WDS-9 at commissioning. "
@@ -166,7 +167,7 @@ class TestWhatTheCheckerIsActuallyShown:
     def test_a_prose_quote_gets_a_window_but_no_table_expansion(self):
         text = _window_text(PLAIN_PROSE, "measured with the WDS-9", chars=60)
         assert "drawn from two test sites" in text
-        assert "|" not in text
+        assert "<tr>" not in text
 
     def test_a_record_check_shows_other_fields_values(self):
         # checker_prompts.build_record_context, fed by the template's
