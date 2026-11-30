@@ -47,23 +47,27 @@ def test_text_carrying_a_separator_cannot_go_inside_a_line(separator):
     "( Image: sup1-table_s1 )",
 ])
 def test_it_is_a_forgery(line):
-    assert framing.forged_lines(f"Before.\n{line}\nAfter.") == [line]
+    names = ["table_01", "sup1-table_s1"]
+    assert framing.forged_lines(f"Before.\n{line}\nAfter.", names) == [line]
 
 
 @pytest.mark.parametrize("line", [
     "--- SUPPLEMENTARY MATERIAL ---",
     "(image: see Fig 3)",
+    "(Image: Shutterstock)",
+    "(image: f9)",
     "Table 1 --- baseline",
     "---",
     "--- Table 1 ---",
 ])
 def test_it_is_ordinary_text(line):
-    assert framing.forged_lines(f"Before.\n{line}\nAfter.") == []
+    # A placeholder is a forgery only for one of the paper's own pictures.
+    assert framing.forged_lines(f"Before.\n{line}\nAfter.", ["f1"]) == []
 
 
 def test_the_placeholder_a_text_view_writes_is_one_it_would_refuse():
-    assert framing.forged_lines(framing.image_placeholder("sup2-fig1")) == [
-        "(image: sup2-fig1)"]
+    assert framing.forged_lines(framing.image_placeholder("sup2-fig1"),
+                                ["sup2-fig1"]) == ["(image: sup2-fig1)"]
 
 
 class TestTheReviewOutputBlockCannotBeClosedFromInside:

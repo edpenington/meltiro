@@ -212,6 +212,8 @@ class Orchestrator:
     # only ever assigned onto the instance.
     _terminal_status = None
     _error_message = None
+    # A paper's pictures inside tables or captions, named and not attached.
+    inline_files = ()
 
     def __init__(self, config, paper, out_dir, *,
                  extractor_model,
@@ -358,6 +360,7 @@ class Orchestrator:
         # The article's pictures, in reading order. A supplement's are
         # attached in its own section (see `self.supplements`).
         self.figures = list(paper.figure_bytes.items())
+        self.inline_files = paper.inline_files
         # The maps below cover the article and every supplement, keyed by the
         # normalised exhibit name: names are unique across a rendition, so one
         # flat map resolves any citation.
@@ -384,7 +387,8 @@ class Orchestrator:
              "converted": supplement.converted,
              "reason": supplement.reason,
              "text": supplement.text,
-             "figures": list(supplement.figure_bytes.items())}
+             "figures": list(supplement.figure_bytes.items()),
+             "inline_files": supplement.inline_files}
             for supplement in paper.supplements.values()
         ]
 
@@ -2629,7 +2633,7 @@ class Orchestrator:
         ext_figures = self.figures
         blocks = build_initial_user_blocks(
             self.study_id, self.paper_text, ext_figures, self.image_captions,
-            self.supplements,
+            self.supplements, self.inline_files,
         )
         return blocks, message_figure_labels(ext_figures, self.supplements)
 
@@ -2658,7 +2662,7 @@ class Orchestrator:
         blocks = build_review_user_blocks(
             self.study_id, self.paper_text, review_figures,
             extraction_record_dict,
-            self.image_captions, self.supplements,
+            self.image_captions, self.supplements, self.inline_files,
         )
         return blocks, message_figure_labels(review_figures,
                                              self.supplements)

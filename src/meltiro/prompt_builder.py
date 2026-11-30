@@ -173,6 +173,18 @@ NO_SUPPLEMENT_EXHIBITS_NOTICE = (
     "(this supplement has no figure or table pictures)")
 
 
+def inline_pictures_notice(files):
+    """What follows a document's pictures when some sit inside a table's
+    cells or a caption: the text names them, and they are not attached."""
+    return ("(pictures inside a table or a caption, named in the text as "
+            "[image: file], are not attached: " + ", ".join(files) + ")")
+
+
+def _inline_blocks(files):
+    return ([{"type": "text", "text": inline_pictures_notice(files)}]
+            if files else [])
+
+
 def not_converted_notice(source, reason):
     """What stands in the section of a supplement that was not converted:
     it exists, and its content is not in this message."""
@@ -216,6 +228,7 @@ def supplement_blocks(supplement, captions=None):
         blocks.append({"type": "text",
                        "text": image_label_text(label, captions)})
         blocks.append(image_block(data))
+    blocks.extend(_inline_blocks(supplement.get("inline_files")))
 
     blocks.append({"type": "text",
                    "text": supplement_close(supplement["name"])})
@@ -499,7 +512,8 @@ def _no_figures_blocks(figures, supplements):
 
 
 def build_initial_user_blocks(study_id, paper_text, figures,
-                              image_captions=None, supplements=None):
+                              image_captions=None, supplements=None,
+                              inline_files=()):
     """Build the initial user message content blocks.
 
     Args:
@@ -511,6 +525,8 @@ def build_initial_user_blocks(study_id, paper_text, figures,
         supplements: in the order the package declares them; each a mapping
             as `supplement_blocks` takes it, given a delimited section of its
             own after the article.
+        inline_files: the article's pictures inside a table or a caption,
+            which are named and not attached.
 
     Returns a list of content blocks. The LAST block carries
     cache_control: ephemeral so the whole user message caches.
@@ -537,6 +553,7 @@ def build_initial_user_blocks(study_id, paper_text, figures,
         blocks.append({"type": "text",
                        "text": image_label_text(label, image_captions)})
         blocks.append(image_block(data))
+    blocks.extend(_inline_blocks(inline_files))
 
     # Inside the cached prefix, so supplementary material is paid for once.
     for supplement in supplements or []:
@@ -583,7 +600,7 @@ def build_review_system_message(*,
 
 def build_review_user_blocks(study_id, paper_text, figures,
                              extraction_record_dict, image_captions=None,
-                             supplements=None):
+                             supplements=None, inline_files=()):
     """Build the user content blocks for the final-review pass.
 
     The reviewer sees what the extractor saw — the paper text, the article's
@@ -629,6 +646,7 @@ def build_review_user_blocks(study_id, paper_text, figures,
         blocks.append({"type": "text",
                        "text": image_label_text(label, image_captions)})
         blocks.append(image_block(data))
+    blocks.extend(_inline_blocks(inline_files))
 
     # Before the extraction output, so the reviewer has read every document
     # the extractor was given by the time it is shown what to review.

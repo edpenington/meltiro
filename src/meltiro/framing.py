@@ -45,10 +45,11 @@ SUPPLEMENT_SECTION = re.compile(
     r"^---(?:supplement[a-z0-9._-]+:.*|endsupplement[a-z0-9._-]+)---$")
 
 # What a text view of a message puts where a picture's bytes are (see
-# `image_placeholder`). Not sent to a model, but a paper that spells it would
-# make a recorded prompt name a picture never attached. Matched with spacing
-# and case free but the name one token, so `(image: see Fig 3)` is a sentence.
-IMAGE_PLACEHOLDER = re.compile(r"^\(\s*image:\s*[^\s()]+\s*\)$", re.I)
+# `image_placeholder`). Not sent to a model, but a paper that spells it for
+# one of its own pictures would make a recorded prompt name a picture where
+# none was attached. Matched with spacing and case free, and only for a name
+# the paper's pictures carry, so a credit line `(Image: Shutterstock)` is text.
+IMAGE_PLACEHOLDER = re.compile(r"^\(\s*image:\s*([^\s()]+)\s*\)$", re.I)
 
 # The line breaks `str.splitlines()` makes that `json.dumps` writes through as
 # themselves; every other separator it splits on is a C0 control, which the
@@ -135,7 +136,15 @@ def interpolates_text(text):
     return not text or text.splitlines() == [text]
 
 
-def forged_lines(text):
+def _names_a_picture(line, picture_names):
+    match = IMAGE_PLACEHOLDER.match(_printed(line))
+    if not match:
+        return False
+    wanted = match.group(1).casefold()
+    return any(str(name).casefold() == wanted for name in picture_names)
+
+
+def forged_lines(text, picture_names=()):
     """Every line of `text` that spells one of this engine's own framing
     lines, in the order they appear.
 
@@ -146,7 +155,8 @@ def forged_lines(text):
     changes what a role reads as a boundary; it is REPORTED as the source
     spells it, minus its surrounding whitespace, so an operator can find it. A
     line of bare dashes is NOT a forgery: a thematic break is ordinary
-    markdown and every delimiter here names what it delimits.
+    markdown and every delimiter here names what it delimits. An image
+    placeholder is a forgery only for a name in `picture_names`.
     """
     if not text:
         return []
@@ -158,6 +168,6 @@ def forged_lines(text):
         bare = _bare(stripped)
         if (bare in _BARE_FIXED
                 or SUPPLEMENT_SECTION.match(bare)
-                or IMAGE_PLACEHOLDER.match(_printed(stripped))):
+                or _names_a_picture(stripped, picture_names)):
             forged.append(stripped)
     return forged
