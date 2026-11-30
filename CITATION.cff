@@ -6,9 +6,9 @@ abstract: >-
   as part of evidence synthesis studies. It coordinates the agentic construction
   of an extraction output in which fields are linked to figures, tables and
   quotes from the paper wherever possible, and checked by multiple agents with
-  differing context. A run takes a paper bundle (clean full text, cropped
-  figures and tables with their content as text, and any supplementary
-  material) together with a config bundle (extraction
+  differing context. A run takes a paper package (the article, its figure
+  and table pictures, and its supplementary material, as rendered by
+  alteksto) together with a config bundle (extraction
   template, prompts, reference lists, and pipeline settings), and returns a
   validated extraction output. Each field is deterministically validated against
   the requirements of the extraction template at every stage, with passing fields
