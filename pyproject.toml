@@ -39,11 +39,10 @@ classifiers = [
 dependencies = [
     # The paper package format, and the rendition every role is shown:
     # `meltiro.paper` reads a package only through
-    # `alteksto.format.render.render`, which validates it first. Pinned to the
-    # same commit as requirements/sisters.txt rather than given a floor:
-    # alteksto-next restarted its version numbers, so no floor can tell its
-    # 0.1.0 from the old alteksto's 0.3.0, which reads a different format.
-    "alteksto @ git+https://github.com/edpenington/alteksto-next.git@defb882a0215de5912ee7ecd8474a99e991f3ec7",
+    # `alteksto.format.render.render`, which validates it first. alteksto-next
+    # restarted the version numbers at 1.0.0a1; the old alteksto (0.x) reads a
+    # different format, and `meltiro.paper` refuses it at import.
+    "alteksto>=1.0.0a1",
     # The shared provider layer: adapters, model registry, cost arithmetic —
     # and, since meltiro builds no provider client of its own, the package that
     # carries the provider SDKs. `direktoro.build_adapter` resolves the

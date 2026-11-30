@@ -170,9 +170,10 @@ python3 -m venv .venv
 ```
 
 `requirements/sisters.txt` names what this tree is tested against: direktoro
-by release tag, and alteksto by commit until alteksto-next tags a release.
-`pyproject.toml` floors direktoro at the pinned release and requires alteksto
-at the pinned commit, and the suite holds the two files to each other.
+by release tag, and alteksto by the commit that becomes its v1.0.0a1.
+`pyproject.toml` floors both at those releases (`alteksto>=1.0.0a1`), and the
+suite holds the two files to each other. The old alteksto (0.x) reads a
+different format, and *meltiro* refuses it at import.
 
 Verify with the test suite, which needs no API key and makes no network call (a
 guard in `tests/conftest.py` enforces that rather than leaving it to chance):

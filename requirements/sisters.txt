@@ -2,8 +2,7 @@
 # against. Neither is on PyPI, so they have to be named; this file is that
 # naming, read by CI and by tests/test_dependency_floors.py.
 #
-# alteksto (the paper package format, and its rendition) is pinned to a commit
-# of alteksto-next until that repository tags a release; then the pin becomes
-# the tag, and pyproject.toml's requirement with it.
-alteksto @ git+https://github.com/edpenington/alteksto-next.git@defb882a0215de5912ee7ecd8474a99e991f3ec7
+# alteksto (the paper package format, and its rendition) is pinned to the
+# alteksto-next commit that becomes tag v1.0.0a1; then the pin becomes the tag.
+alteksto @ git+https://github.com/edpenington/alteksto-next.git@d338a52c3a8dcb71f340f1248857c32b2285c017
 direktoro @ git+https://github.com/edpenington/direktoro@v0.4.3

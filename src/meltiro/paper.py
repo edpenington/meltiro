@@ -30,8 +30,17 @@ hashed into the paper's fingerprint and the session's record.
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from alteksto.format import package as package_format
-from alteksto.format import render as rendition
+import alteksto
+
+# The old alteksto (0.x) reads schema-2 bundles and has no `alteksto.format`.
+if not str(getattr(alteksto, "__version__", "0")).split(".")[0].isdigit() or \
+        int(str(alteksto.__version__).split(".")[0]) < 1:
+    raise ImportError(
+        f"this meltiro needs alteksto 1.0.0a1 or later (alteksto-next); found "
+        f"{getattr(alteksto, '__version__', 'an unversioned alteksto')}")
+
+from alteksto.format import package as package_format  # noqa: E402
+from alteksto.format import render as rendition  # noqa: E402
 
 from meltiro import framing
 from meltiro.errors import PaperError

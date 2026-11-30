@@ -35,9 +35,9 @@ folds in, so an install below the floor does not merely compute different
 numbers — it raises on the call meltiro makes.
 
 alteksto, which owns the paper package format and renders what every role
-reads, is pinned rather than floored: pyproject.toml and the pin file name one
-commit (or, once alteksto-next tags one, one tag), because alteksto-next
-restarted its version numbers and no floor can tell it from the old alteksto.
+reads, is floored at 1.0.0a1, the first alteksto-next release; the old
+alteksto (0.x) reads a different format and `meltiro.paper` refuses it at
+import.
 Beside that sits the other half of the ownership: the loader reads a package
 only through alteksto's rendition, so there is no second reading to drift.
 
@@ -403,17 +403,33 @@ def test_a_sisters_metadata_agrees_with_its_module(package):
         f"it so what is imported and what is recorded are one version.")
 
 
-def test_alteksto_is_required_as_the_pin_file_pins_it():
-    # One requirement written in the two files that have to say it.
-    declared = _requirement(_meltiro_requirements(), "alteksto")
-    pinned = _pinned_sisters()["alteksto"]["line"]
-    assert declared is not None and _squeeze(declared) == _squeeze(pinned), (
-        f"pyproject.toml requires {declared!r} while {SISTER_PINS.name} "
-        f"pins {pinned!r}; they move in one commit.")
+ALTEKSTO_FLOOR = "1.0.0a1"
 
 
-def _squeeze(requirement):
-    return re.sub(r"\s+", "", requirement)
+def test_alteksto_is_floored_at_the_first_alteksto_next_release():
+    assert _declared_floor(_meltiro_requirements(), "alteksto",
+                           "meltiro's pyproject.toml") == ALTEKSTO_FLOOR
+
+
+def test_the_installed_alteksto_is_the_floor_release():
+    # The pin is a commit, which names no version, so the installed version
+    # is held to the floor instead: the pinned commit declares it.
+    _require("alteksto")
+    assert _installed_version("alteksto") == ALTEKSTO_FLOOR
+
+
+def test_an_old_alteksto_is_refused_at_import(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "alteksto",
+                        types.SimpleNamespace(__version__="0.3.0"))
+    monkeypatch.delitem(sys.modules, "meltiro.paper", raising=False)
+    with pytest.raises(ImportError) as caught:
+        importlib.import_module("meltiro.paper")
+    assert str(caught.value) == (
+        "this meltiro needs alteksto 1.0.0a1 or later (alteksto-next); "
+        "found 0.3.0")
 
 
 def test_the_installed_alteksto_reads_packages():
