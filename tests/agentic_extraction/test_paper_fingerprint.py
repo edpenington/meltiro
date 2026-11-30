@@ -46,6 +46,30 @@ def _orch(config_dir, paper_dir, out_dir):
     return orch
 
 
+def _renderer():
+    """The installed alteksto as a run should record it, read here
+    independently of `run_log`: the version the module declares, the commit
+    pip recorded installing it from, and a digest of `alteksto.format`."""
+    import alteksto
+    import alteksto.format
+    from importlib import metadata
+    from pathlib import Path
+
+    raw = metadata.distribution("alteksto").read_text("direct_url.json")
+    commit = (json.loads(raw).get("vcs_info") or {}).get("commit_id") \
+        if raw else None
+    root = Path(alteksto.format.__file__).parent
+    digest = hashlib.sha256()
+    for path in sorted((p for p in root.rglob("*.py")
+                        if "__pycache__" not in p.parts),
+                       key=lambda p: p.relative_to(root).as_posix()):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\x00")
+        digest.update(path.read_bytes())
+    return {"alteksto_version": alteksto.__version__,
+            "alteksto_commit": commit,
+            "alteksto_source_hash": digest.hexdigest()}
+
+
 class TestShape:
     def test_it_returns_five_values_self_prefixed(self, paper_minimal_dir):
         fp = _fp(paper_minimal_dir)
@@ -95,8 +119,20 @@ class TestEachPartMovesAlone:
             self, paper_minimal_dir, tmp_path, copy_package, edit_sidecar):
         paper = copy_package(paper_minimal_dir, tmp_path)
         before = _fp(paper)
-        edit_sidecar(paper, lambda s: s.update(generated="2027-01-01"))
+        edit_sidecar(paper, lambda s: s["source"]["xml"].update(sha256="1" * 64))
         self._assert_only(before, _fp(paper), "sidecar_fp")
+
+    @pytest.mark.parametrize("edit", [
+        lambda s: s.update(generated="2027-01-01"),
+        lambda s: s.update(alteksto="9.9.9"),
+    ])
+    def test_what_no_role_sees_moves_nothing(
+            self, paper_minimal_dir, tmp_path, copy_package, edit_sidecar,
+            edit):
+        paper = copy_package(paper_minimal_dir, tmp_path)
+        before = _fp(paper)
+        edit_sidecar(paper, edit)
+        assert _fp(paper) == before
 
     def test_reformatting_package_json_moves_nothing(
             self, paper_minimal_dir, tmp_path, copy_package):
@@ -137,7 +173,7 @@ class TestRecordedWithTheRun:
         with open(orch.session.meta_path, encoding="utf-8") as f:
             meta = json.load(f)
         assert {k: meta[k] for k in expected} == expected
-        assert meta["alteksto_version"]
+        assert {k: meta[k] for k in _renderer()} == _renderer()
 
     def test_the_run_log_row_carries_them(
             self, config_dir, paper_minimal_dir, tmp_path):
@@ -145,7 +181,7 @@ class TestRecordedWithTheRun:
         entry = build_entry(orch.session)
         expected = _fp(paper_minimal_dir)
         assert {k: entry[k] for k in expected} == expected
-        assert entry["alteksto_version"]
+        assert {k: entry[k] for k in _renderer()} == _renderer()
 
     def test_the_per_image_hashes_are_what_figures_fp_covers(
             self, config_dir, paper_minimal_dir, tmp_path):
@@ -171,7 +207,7 @@ class TestThePaperIsFoldedIntoNoOtherFingerprint:
         edit_article(second, WORDS, "Prospective cohort study using")
         picture = second / "table_01.png"
         picture.write_bytes(picture.read_bytes() + b"\x00")
-        edit_sidecar(second, lambda s: s.update(generated="2027-01-01"))
+        edit_sidecar(second, lambda s: s["source"]["xml"].update(sha256="1" * 64))
         return first, second
 
     def test_the_run_axes_hold_across_papers(

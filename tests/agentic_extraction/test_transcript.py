@@ -1449,6 +1449,26 @@ class TestTheTranscriptNamesThePaper:
             assert f"`{axis}`" in document, axis
             assert meta[axis] in document, axis
 
+    def test_a_session_from_the_bundle_format_shows_its_own_axes(
+            self, session):
+        from meltiro.transcript import render_transcript
+
+        meta = dict(session.session.meta)
+        for axis in ("paper_fp", "sidecar_fp"):
+            meta.pop(axis)
+        old = {"bundle_fp": "bundle_fp:" + "a" * 64,
+               "manifest_fp": "manifest_fp:" + "b" * 64,
+               "tables_fp": "tables_fp:" + "c" * 64}
+        meta.update(old)
+        (session.session.session_dir / "diagnostics" / "run.json").write_text(
+            json.dumps(meta), encoding="utf-8")
+        document = render_transcript(session.session.session_dir)
+        for axis, value in old.items():
+            row = next(line for line in document.splitlines()
+                       if line.startswith(f"| `{axis}` |"))
+            assert value in row
+        assert "| `sidecar_fp` |" not in document
+
     def test_a_session_missing_an_axis_says_so_rather_than_blank(
             self, session):
         # A session recorded before an axis existed renders without it, and

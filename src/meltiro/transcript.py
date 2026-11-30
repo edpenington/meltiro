@@ -58,6 +58,14 @@ from meltiro.rates import cost_with_coverage
 # diagnostics directory: it is a record of the run, not the run's product.
 TRANSCRIPT_FILENAME = "transcript.md"
 
+# The paper's fingerprint axes, and those a session recorded under the
+# paper-bundle format (meltiro 0.4 and earlier).
+_PAPER_AXES = ("paper_fp", "text_fp", "figures_fp", "sidecar_fp",
+               "supplements_fp")
+_BUNDLE_AXES = ("bundle_fp", "manifest_fp", "tables_fp")
+_BUNDLE_FORMAT_AXES = ("bundle_fp", "text_fp", "figures_fp", "manifest_fp",
+                       "tables_fp", "supplements_fp")
+
 # Event names that belong to the final reviewer's own conversation. The
 # reviewer's turns also carry `stage: "review"` on the events it shares names
 # with the extractor (`assistant_message`, `assistant_text`), so the classifier
@@ -867,18 +875,24 @@ class _Renderer:
         # when a resume is refused. `paper_fp` is the digest of the four
         # beside it, printed first because it is what a consumer keys on.
         self._p()
+        # A session recorded under the old paper-bundle format holds that
+        # format's axes, and they are shown as it recorded them.
+        bundle = any(axis in meta for axis in _BUNDLE_AXES)
+        axes = _BUNDLE_FORMAT_AXES if bundle else _PAPER_AXES
         self._p(
-            "And the paper the run was asked of. `paper_fp` folds the four "
-            "axes under it; each of those moves only for its own part of the "
-            "package, which is what lets a refused resume name the part that "
-            "moved."
+            ("And the paper the run was asked of, as the paper-bundle format "
+             "this session ran under recorded it. `bundle_fp` folds the axes "
+             "under it.") if bundle else
+            ("And the paper the run was asked of. `paper_fp` folds the four "
+             "axes under it; each of those moves only for its own part of the "
+             "package, which is what lets a refused resume name the part that "
+             "moved.")
         )
         self._p()
         self._block(_kv_table(["Paper axis", "Value"], [
             (f"`{axis}`", _code_cell(meta.get(axis))
              if meta.get(axis) else "*(not recorded)*")
-            for axis in ("paper_fp", "text_fp", "figures_fp", "sidecar_fp",
-                         "supplements_fp")
+            for axis in axes
         ]))
 
     def _render_structure(self):

@@ -366,6 +366,44 @@ def alteksto_version():
     return getattr(alteksto, "__version__", None)
 
 
+def alteksto_commit():
+    """The commit the installed alteksto was installed from, as pip recorded
+    it in `direct_url.json`, or None (an index install, a local directory,
+    or alteksto absent)."""
+    import json
+    from importlib import metadata
+
+    try:
+        raw = metadata.distribution("alteksto").read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return None
+    if not raw:
+        return None
+    return (json.loads(raw).get("vcs_info") or {}).get("commit_id")
+
+
+def alteksto_source_hash():
+    """A sha256 of the installed `alteksto.format` source, the code that
+    validates and renders a package, by the recipe `source_hash` uses; None
+    when it cannot be read. A version names a release; this names the
+    renderer that ran, so two runs whose text differs only because alteksto
+    rendered it differently can say so."""
+    try:
+        import alteksto.format as fmt
+    except ImportError:
+        return None
+    here = getattr(fmt, "__file__", None)
+    return _hash_tree(Path(here).parent, ("*.py",)) if here else None
+
+
+def alteksto_identity():
+    """`{alteksto_version, alteksto_commit, alteksto_source_hash}`, as a run
+    records them."""
+    return {"alteksto_version": alteksto_version(),
+            "alteksto_commit": alteksto_commit(),
+            "alteksto_source_hash": alteksto_source_hash()}
+
+
 def direktoro_version():
     """The installed direktoro's version string, or None when it is absent.
 

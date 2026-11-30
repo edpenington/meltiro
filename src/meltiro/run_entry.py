@@ -7,7 +7,7 @@ when relevant.
 """
 
 from meltiro import __version__
-from meltiro.run_log import alteksto_version, append_run, direktoro_version
+from meltiro.run_log import alteksto_identity, append_run, direktoro_version
 
 
 def build_entry(session, *, input_tokens=0, output_tokens=0,
@@ -129,7 +129,7 @@ def build_entry(session, *, input_tokens=0, output_tokens=0,
         # is about.
         "meltiro_version": __version__,
         "direktoro_version": direktoro_version(),
-        "alteksto_version": alteksto_version(),
+        **alteksto_identity(),
     }
 
 

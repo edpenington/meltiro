@@ -93,7 +93,7 @@ def test_an_edited_sidecar_refuses_and_names_its_own_axis(
     out = tmp_path / "runs"
     session_dir = _paused(config_dir, paper, out)
 
-    edit_sidecar(paper, lambda s: s.update(generated="2027-01-01"))
+    edit_sidecar(paper, lambda s: s["source"]["xml"].update(sha256="1" * 64))
 
     orch = _orch(config_dir, paper, out)
     with pytest.raises(ResumeRefused) as caught:
@@ -284,3 +284,32 @@ def test_a_session_never_exists_without_its_paper_axes(
     expected = paper_fingerprint(load_paper(paper))
     for axis, value in expected.items():
         assert meta[axis] == value, axis
+
+
+def test_a_changed_renderer_is_named_as_the_cause(
+        config_dir, paper, tmp_path, edit_article, monkeypatch):
+    out = tmp_path / "runs"
+    session_dir = _paused(config_dir, paper, out)
+    # Stand-in for a newer alteksto rendering the same package differently.
+    edit_article(paper, ARTICLE_WORDS, "Prospective cohort study using")
+    import meltiro.run_log as run_log
+    recorded = run_log.alteksto_identity()
+    monkeypatch.setattr(run_log, "alteksto_identity", lambda: {
+        **recorded, "alteksto_source_hash": "0" * 64})
+
+    orch = _orch(config_dir, paper, out)
+    with pytest.raises(ResumeRefused) as caught:
+        orch.resume_session(session_dir)
+    message = str(caught.value)
+    assert "the alteksto that renders the paper changed" in message
+    assert "source_hash" in message and "text_fp" in message
+
+
+def test_an_unchanged_renderer_is_not_blamed(
+        config_dir, paper, tmp_path, edit_article):
+    out = tmp_path / "runs"
+    session_dir = _paused(config_dir, paper, out)
+    edit_article(paper, ARTICLE_WORDS, "Prospective cohort study using")
+    with pytest.raises(ResumeRefused) as caught:
+        _orch(config_dir, paper, out).resume_session(session_dir)
+    assert "renders the paper" not in str(caught.value)

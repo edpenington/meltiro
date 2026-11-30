@@ -110,11 +110,13 @@ def _version_text():
     script should read; everything after it is detail for a human.
     """
     from meltiro.run_log import (
-        alteksto_version, current_engine_fp, engine_identity, git_state)
+        alteksto_commit, alteksto_version, current_engine_fp, engine_identity,
+        git_state)
 
     identity = engine_identity()
     version, direktoro = identity[0], identity[2]
     alteksto = alteksto_version()
+    alteksto_from = alteksto_commit()
     commit, dirty = git_state()
     if commit is None:
         origin = "origin not recorded"
@@ -132,6 +134,7 @@ def _version_text():
         f"  {origin}\n"
         f"  direktoro {direktoro if direktoro else '(not installed)'}\n"
         f"  alteksto {alteksto if alteksto else '(not installed)'}"
+        + (f", installed from {alteksto_from[:7]}" if alteksto_from else "")
     )
 
 

@@ -68,7 +68,7 @@ from meltiro.field_history import build_field_history
 from meltiro.fingerprint import (
     figure_hashes, paper_fingerprint, run_fingerprint)
 from meltiro.run_log import (
-    alteksto_version, current_engine_fp, direktoro_version, git_state)
+    alteksto_identity, current_engine_fp, direktoro_version, git_state)
 from meltiro.statuses import TERMINAL_STATUSES
 
 
@@ -76,6 +76,20 @@ from meltiro.statuses import TERMINAL_STATUSES
 # `Session.resume` re-reads them. The composite `paper_fp` is not among them:
 # it is a digest of these, and comparing it could not say which part moved.
 PAPER_AXES = ("text_fp", "figures_fp", "sidecar_fp", "supplements_fp")
+
+
+def _renderer_change(meta):
+    """How the installed alteksto differs from the one a session recorded,
+    or "" when it does not, or the session did not record it."""
+    from meltiro.run_log import alteksto_identity
+
+    now = alteksto_identity()
+    was = {key: meta.get(key) for key in now}
+    if was["alteksto_source_hash"] is None or was == now:
+        return ""
+    changed = [f"{key.removeprefix('alteksto_')} {was[key]} -> {now[key]}"
+               for key in now if was[key] != now[key]]
+    return "; ".join(changed)
 
 
 def _engine_label(meltiro_v, direktoro_v):
@@ -420,7 +434,7 @@ class Session:
         direktoro_ver = direktoro_version()
         # And what read the input: alteksto validates the package and renders
         # the text every role is shown (see run_log.alteksto_version).
-        alteksto_ver = alteksto_version()
+        alteksto = alteksto_identity()
 
         meta = {
             "session_id": session_id,
@@ -438,7 +452,7 @@ class Session:
             # those packages are absent.
             "meltiro_version": __version__,
             "direktoro_version": direktoro_ver,
-            "alteksto_version": alteksto_ver,
+            **alteksto,
             "git_commit": git_commit,
             "git_dirty": git_dirty,
             "config_fp": config_fp,
@@ -753,6 +767,17 @@ class Session:
                     f"{axis}: session started with {meta.get(axis)}, the "
                     f"paper now supplied is {current[axis]}"
                     for axis in moved)
+                renderer = _renderer_change(meta)
+                if renderer:
+                    raise ResumeRefused(
+                        f"the alteksto that renders the paper changed "
+                        f"({renderer}), and the paper as it renders now "
+                        f"differs from the one this session started with "
+                        f"({detail}). The package itself may be unchanged. "
+                        f"Refusing to resume: the conversation being "
+                        f"replayed was built from the old rendering. Resume "
+                        f"under the alteksto the session started with, or "
+                        f"start a fresh session.")
                 raise ResumeRefused(
                     f"the paper changed ({detail}). Refusing to "
                     f"resume: the conversation being replayed was built from "

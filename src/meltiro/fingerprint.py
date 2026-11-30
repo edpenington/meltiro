@@ -507,9 +507,12 @@ def paper_fingerprint(paper):
         differently.
       - `figures_fp`: the article's pictures as sorted `(name, sha256)`
         pairs, or `ABSENT_STAGE` for a paper with none.
-      - `sidecar_fp`: `package.json` as canonical JSON: the package id, the
-        identity, the source hashes and the alteksto version that produced
-        the package.
+      - `sidecar_fp`: what `package.json` says that identifies the paper or
+        reaches a role (`sidecar_identity`): the package id, the identity
+        record, each source's hash, and each supplement's file, hash, title,
+        whether it was converted and why not. When the package was generated,
+        the checks it passed and the reading records are left out: no role
+        sees them, and they would move the paper's identity for nothing.
       - `supplements_fp`: per supplement, its name, title, whether it was
         converted, a digest of its text and its pictures' digests, or
         `ABSENT_STAGE` for a paper declaring none. Separate from the
@@ -525,7 +528,8 @@ def paper_fingerprint(paper):
     pairs = _label_digests(paper.figure_bytes)
     figures_fp = "figures_fp:" + _sha256(
         canonical_json(pairs) if pairs else ABSENT_STAGE)
-    sidecar_fp = "sidecar_fp:" + _sha256(canonical_json(paper.sidecar))
+    sidecar_fp = "sidecar_fp:" + _sha256(
+        canonical_json(sidecar_identity(paper.sidecar)))
     supplements_fp = "supplements_fp:" + _sha256(
         canonical_json(_supplement_payload(paper))
         if paper.supplements else ABSENT_STAGE)
@@ -537,6 +541,24 @@ def paper_fingerprint(paper):
         "sidecar_fp": sidecar_fp,
         "supplements_fp": supplements_fp,
         "paper_fp": paper_fp,
+    }
+
+
+_SUPPLEMENT_KEYS = ("converts", "source_sha256", "title", "converted",
+                    "reason")
+
+
+def sidecar_identity(sidecar):
+    """The part of `package.json` `sidecar_fp` covers (see
+    `paper_fingerprint`)."""
+    source = sidecar.get("source") or {}
+    return {
+        "id": sidecar.get("id"),
+        "identity": sidecar.get("identity"),
+        "source": {kind: (entry or {}).get("sha256")
+                   for kind, entry in sorted(source.items())},
+        "supplements": [{key: s.get(key) for key in _SUPPLEMENT_KEYS}
+                        for s in sidecar.get("supplements") or []],
     }
 
 

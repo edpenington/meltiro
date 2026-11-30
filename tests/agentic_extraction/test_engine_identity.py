@@ -576,9 +576,10 @@ class TestTheAltekstoVersionIsRecorded:
         # does: a fingerprint that folded the version in through `run_log`
         # would go unperturbed by a patch to the name `session` imported, and
         # this test would then assert nothing.
+        fake = {"alteksto_version": "0.0.0-not-real",
+                "alteksto_commit": None, "alteksto_source_hash": None}
         for module in ("meltiro.session", "meltiro.run_log"):
-            monkeypatch.setattr(f"{module}.alteksto_version",
-                                lambda: "0.0.0-not-real")
+            monkeypatch.setattr(f"{module}.alteksto_identity", lambda: fake)
         after = _prepared_orch(
             config_dir, paper_minimal_dir, tmp_path / "b").session.meta
         assert after["alteksto_version"] == "0.0.0-not-real"
