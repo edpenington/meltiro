@@ -1,0 +1,27 @@
+{
+ "id": "syn-flexural",
+ "profile": "alteksto/1",
+ "alteksto": "0.1.0",
+ "generated": "2026-11-30",
+ "identity": {
+  "given": {
+   "doi": "10.0000/syn.0002"
+  },
+  "resolved": {
+   "doi": "10.0000/syn.0002"
+  },
+  "matched": [
+   "doi"
+  ],
+  "unchecked": []
+ },
+ "source": {
+  "xml": {
+   "provider": "local",
+   "schema": "jats-archiving-1.4",
+   "sha256": "aefdd7e24d9e7f5fb7af2bb74d7da3beffabd55b43ba9245c377890b8aaf452c"
+  }
+ },
+ "checks": [],
+ "supplements": []
+}

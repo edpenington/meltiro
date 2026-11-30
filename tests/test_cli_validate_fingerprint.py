@@ -94,21 +94,21 @@ class TestValidateCommand:
         assert code == 0
 
     def test_volunteered_quote_checked_with_paper(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         out = _write_output(tmp_path, {
             "study": {"widget_class": {
                 "value": "bracket",
                 "evidence": "<q>xyzzy definitely not in the paper</q>"}},
         })
         code = _run(["validate", "--config", str(config_dir), out,
-                     "--paper", str(bundle_minimal_dir)])
+                     "--paper", str(paper_minimal_dir)])
         printed = capsys.readouterr().out
         assert code == 1
         assert "quote_not_in_text" in printed
 
 
     def test_a_supplements_exhibit_is_a_citable_label(
-            self, tmp_path, config_dir, bundle_supplemented_dir, capsys):
+            self, tmp_path, config_dir, paper_supplemented_dir, capsys):
         """The command re-validates what a run wrote, on the run's terms.
 
         A run resolves an `<img>` citation against every crop in the bundle,
@@ -121,16 +121,16 @@ class TestValidateCommand:
         out = _write_output(tmp_path, {
             "study": {"widget_class": {
                 "value": "bracket",
-                "evidence": "<img>supplement_a_table_01</img>"}},
+                "evidence": "<img>sup1-table_s1</img>"}},
         })
         code = _run(["validate", "--config", str(config_dir), out,
-                     "--paper", str(bundle_supplemented_dir)])
+                     "--paper", str(paper_supplemented_dir)])
         printed = capsys.readouterr().out
         assert code == 0, printed
         assert "unknown_image_label" not in printed
 
     def test_a_label_the_bundle_does_not_carry_still_fails(
-            self, tmp_path, config_dir, bundle_supplemented_dir, capsys):
+            self, tmp_path, config_dir, paper_supplemented_dir, capsys):
         # The pair to the test above: the set widened to the whole bundle, not
         # abandoned.
         out = _write_output(tmp_path, {
@@ -139,7 +139,7 @@ class TestValidateCommand:
                 "evidence": "<img>supplement_z_table_99</img>"}},
         })
         code = _run(["validate", "--config", str(config_dir), out,
-                     "--paper", str(bundle_supplemented_dir)])
+                     "--paper", str(paper_supplemented_dir)])
         printed = capsys.readouterr().out
         assert code == 1
         assert "unknown_image_label" in printed
@@ -218,7 +218,7 @@ class TestTheEvidenceContractIsReachable:
         assert "--producer llm" in printed
 
     def test_both_halves_run_together_with_a_paper(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         # Presence and verbatim are separate questions and both are asked:
         # one field asserts a value with no evidence, another quotes text that
         # is in no paper.
@@ -230,7 +230,7 @@ class TestTheEvidenceContractIsReachable:
             },
         })
         code = _run(["validate", "--config", str(config_dir), out,
-                     "--paper", str(bundle_minimal_dir)])
+                     "--paper", str(paper_minimal_dir)])
         printed = capsys.readouterr().out
         assert code == 1
         assert "evidence_required" in printed

@@ -1,0 +1,27 @@
+{
+ "id": "demo-001",
+ "profile": "alteksto/1",
+ "alteksto": "0.1.0",
+ "generated": "2026-11-30",
+ "identity": {
+  "given": {
+   "doi": "10.0000/demo.0001"
+  },
+  "resolved": {
+   "doi": "10.0000/demo.0001"
+  },
+  "matched": [
+   "doi"
+  ],
+  "unchecked": []
+ },
+ "source": {
+  "xml": {
+   "provider": "local",
+   "schema": "jats-archiving-1.4",
+   "sha256": "e9358ab80ffcbf3847f98aa9816bb92661ccef01e522478e78a0ada81f28c17c"
+  }
+ },
+ "checks": [],
+ "supplements": []
+}

@@ -20,7 +20,7 @@ Everything here is offline: dry-run orchestrators, no network, no API key.
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig, DEFAULT_CONTEXT_CHARS
 from direktoro import split_decoding_config
 from meltiro.config_bundle import load_config_bundle
@@ -63,10 +63,10 @@ def _orch(config, bundle, out_dir, **over):
 
 
 @pytest.fixture
-def meta(tmp_path, config_dir, bundle_minimal_dir):
+def meta(tmp_path, config_dir, paper_minimal_dir):
     def _build(name="runs", **over):
         return _orch(load_config_bundle(config_dir),
-                     load_bundle(bundle_minimal_dir),
+                     load_paper(paper_minimal_dir),
                      tmp_path / name, **over).session.meta
     return _build
 
@@ -103,7 +103,7 @@ class TestSameInstrumentDifferentModel:
         assert a["review_call_fp"] == b["review_call_fp"]
 
     def test_review_call_fp_reads_the_reviewer_s_own_params(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         # The shipped config runs the same model as extractor and reviewer
         # with the same resolved params, so their two call fingerprints are
         # legitimately EQUAL. That equality would also be produced by plumbing
@@ -111,7 +111,7 @@ class TestSameInstrumentDifferentModel:
         # pin the thing that tells the two apart: moving review_max_tokens
         # alone must move review_call_fp and nothing else.
         cb = load_config_bundle(config_dir)
-        bundle = load_bundle(bundle_minimal_dir)
+        bundle = load_paper(paper_minimal_dir)
         a = _orch(cb, bundle, tmp_path / "a").session.meta
         b = _orch(cb, bundle, tmp_path / "b",
                   review_max_tokens=4096).session.meta
@@ -208,12 +208,12 @@ class TestInstrumentCoversWhatTheAuthorWrote:
         assert len(words) == 5
 
     def test_checker_context_width_moves_it(self, tmp_path, config_dir,
-                                            bundle_minimal_dir):
+                                            paper_minimal_dir):
         # The width changes the question the checker is asked (a table cell
         # judged with its column header is a different question), so it is
         # instrument, not an operational knob.
         cb = load_config_bundle(config_dir)
-        bundle = load_bundle(bundle_minimal_dir)
+        bundle = load_paper(paper_minimal_dir)
         a = _orch(cb, bundle, tmp_path / "a")
         b = _orch(cb, bundle, tmp_path / "b")
         b.checker_config.context_chars = 5000
@@ -279,17 +279,17 @@ class TestBundleAndRunAgree:
     # catalogue alone would make `meltiro fingerprint` print an instrument_fp
     # no run could ever record.
     def test_bundle_instrument_fp_equals_the_run_it_describes(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         # The bundle computes instrument_fp from the directory, applying its own
         # defaults for absent pipeline keys; the run computes it from the values
         # the orchestrator honoured. If those defaults ever drift apart, the
         # printed fingerprint becomes a lie about the run it claims to describe.
         cb = load_config_bundle(config_dir)
-        orch = _orch(cb, load_bundle(bundle_minimal_dir), tmp_path / "runs")
+        orch = _orch(cb, load_paper(paper_minimal_dir), tmp_path / "runs")
         assert cb.instrument_fp == orch.session.meta["instrument_fp"]
 
     def test_they_agree_when_the_bundle_disables_the_checker(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         # A bundle with no checker has no quote-context window, whatever width
         # its `checker_context_chars` key names, and both sides have to read it
         # that way. A bundle that folded the width in regardless would print an
@@ -304,16 +304,16 @@ class TestBundleAndRunAgree:
         pipeline["max_checks_per_field"] = 0
         path.write_text(yaml.safe_dump(pipeline), encoding="utf-8")
         cb = load_config_bundle(root)
-        orch = _orch(cb, load_bundle(bundle_minimal_dir), tmp_path / "runs")
+        orch = _orch(cb, load_paper(paper_minimal_dir), tmp_path / "runs")
         assert cb.instrument_fp == orch.session.meta["instrument_fp"]
 
     def test_a_cli_override_makes_the_run_differ_from_the_bundle(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         # An override changes the instrument, so the run's value is the true
         # one and the two SHOULD differ. Pinned so the divergence stays a
         # documented consequence rather than an unnoticed bug.
         cb = load_config_bundle(config_dir)
-        orch = _orch(cb, load_bundle(bundle_minimal_dir), tmp_path / "runs",
+        orch = _orch(cb, load_paper(paper_minimal_dir), tmp_path / "runs",
                      max_checks_per_field=0)
         assert cb.instrument_fp != orch.session.meta["instrument_fp"]
 
@@ -328,10 +328,10 @@ class TestAxesReachTheRunLog:
     """The run log is the index a consumer sweeps, so the axes must be in it."""
 
     def test_entry_carries_every_axis(self, tmp_path, config_dir,
-                                      bundle_minimal_dir):
+                                      paper_minimal_dir):
         from meltiro.run_entry import build_entry
         cb = load_config_bundle(config_dir)
-        orch = _orch(cb, load_bundle(bundle_minimal_dir), tmp_path / "runs")
+        orch = _orch(cb, load_paper(paper_minimal_dir), tmp_path / "runs")
         entry = build_entry(orch.session)
         meta = orch.session.meta
         for key in ("instrument_fp", "extractor_call_fp", "checker_call_fp",

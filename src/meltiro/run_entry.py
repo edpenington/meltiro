@@ -7,7 +7,7 @@ when relevant.
 """
 
 from meltiro import __version__
-from meltiro.run_log import alteksto_version, append_run, direktoro_version
+from meltiro.run_log import alteksto_identity, append_run, direktoro_version
 
 
 def build_entry(session, *, input_tokens=0, output_tokens=0,
@@ -93,13 +93,12 @@ def build_entry(session, *, input_tokens=0, output_tokens=0,
         # strings are built as `llm:<run_fp>`. See fingerprint.run_fingerprint.
         "run_fp": meta.get("run_fp"),
         # The PAPER, folded into none of the fingerprints above: `run_fp`
-        # says what was asked, `bundle_fp` what it was asked of. See
-        # fingerprint.bundle_fingerprint.
-        "bundle_fp": meta.get("bundle_fp"),
+        # says what was asked, `paper_fp` what it was asked of. See
+        # fingerprint.paper_fingerprint.
+        "paper_fp": meta.get("paper_fp"),
         "text_fp": meta.get("text_fp"),
         "figures_fp": meta.get("figures_fp"),
-        "manifest_fp": meta.get("manifest_fp"),
-        "tables_fp": meta.get("tables_fp"),
+        "sidecar_fp": meta.get("sidecar_fp"),
         "supplements_fp": meta.get("supplements_fp"),
         "tool_set_hash": meta.get("tool_set_hash"),
         "status": meta.get("status"),
@@ -126,11 +125,11 @@ def build_entry(session, *, input_tokens=0, output_tokens=0,
         # `append_run` adds below it; `engine_fp` above is the value that
         # identifies the code. `direktoro_version` is null only when the
         # package is absent (an install that places no calls at all), and
-        # `alteksto_version` names what admitted the paper this row is about,
-        # which no fingerprint here carries.
+        # `alteksto_version` names what read and rendered the paper this row
+        # is about.
         "meltiro_version": __version__,
         "direktoro_version": direktoro_version(),
-        "alteksto_version": alteksto_version(),
+        **alteksto_identity(),
     }
 
 

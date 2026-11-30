@@ -22,7 +22,7 @@ import meltiro.orchestrator as orch_mod
 from direktoro import (
     NormalisedResponse, NormalisedUsage, ProviderError, ProviderRouteMismatch)
 from direktoro.registry import OPENROUTER_BASE_URL
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig, check_one_field, run_checker_batch
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import CheckerError
@@ -227,7 +227,7 @@ class TestARefusalMidBatch:
 
 def _orch(config_dir, bundle_dir, out_dir, *, extractor_model=ROUTED):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     orch = Orchestrator(
         config, bundle, out_dir,
         extractor_model=extractor_model,
@@ -244,8 +244,8 @@ def _orch(config_dir, bundle_dir, out_dir, *, extractor_model=ROUTED):
 class TestTheRunStatesItsCoverage:
 
     def test_a_refused_checker_call_makes_the_total_a_floor(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
 
         def _fake_batch(*, calls, config, on_complete=None, api_logger=None,
                         **kw):
@@ -277,10 +277,10 @@ class TestTheRunStatesItsCoverage:
         assert role["unreceipted_calls"] == 1
 
     def test_a_refused_extractor_call_is_ledgered_before_the_stage_ends(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The extractor's refusals abort the stage, as they always have. What
         # changes is that the money reaches the ledger on the way out.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         exc = _pin_mismatch(_billed(input_tokens=900, output_tokens=40))
 
         with pytest.raises(ProviderRouteMismatch):
@@ -295,8 +295,8 @@ class TestTheRunStatesItsCoverage:
         assert extractor["cost_incomplete"] is True
 
     def test_a_refused_extractor_call_whose_charge_arrived_is_costed(
-            self, config_dir, bundle_minimal_dir, tmp_path):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+            self, config_dir, paper_minimal_dir, tmp_path):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         exc = _pin_mismatch(_billed(input_tokens=900, output_tokens=40,
                                     reported_cost=0.031,
                                     generation_id="gen-9", served="Novita"))
@@ -309,8 +309,8 @@ class TestTheRunStatesItsCoverage:
         assert orch.unreceipted_calls() == 0
 
     def test_a_refusal_with_no_response_leaves_the_meters_alone(
-            self, config_dir, bundle_minimal_dir, tmp_path):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+            self, config_dir, paper_minimal_dir, tmp_path):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
 
         with pytest.raises(ProviderError):
             orch._call_extractor(
@@ -321,12 +321,12 @@ class TestTheRunStatesItsCoverage:
         assert orch.unreceipted_calls() == 0
 
     def test_a_failing_wire_log_costs_the_run_neither_spend_nor_its_error(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         """The audit trail is a record of the call; it is not the call's
         outcome, and it is not the money. A `--diagnostics full` write that
         fails must leave both where they were — same rule as
         `checker._log_ask`."""
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         exc = _pin_mismatch(_billed(input_tokens=900, output_tokens=40))
 
         def _boom(*args, **kwargs):

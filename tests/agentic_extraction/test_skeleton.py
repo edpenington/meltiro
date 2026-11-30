@@ -34,7 +34,7 @@ def test_the_error_tree_carries_nothing_nothing_raises():
         "CheckerError",
         "SessionError",
         "ResumeRefused",
-        "BundleError",
+        "PaperError",
         "RatesConfigError",
         "ConfigBundleError",
     }

@@ -16,7 +16,7 @@ substituted. No field catalogue: every field-specific detail reaches the
 checker through the user message.
 `build_checker_user_message(...)` returns that message as a list of content
 blocks: the rendered text, preceded for an image-sourced field by a label
-block and the cropped PNG, which IS the evidence. The cache_control
+block and the picture, which IS the evidence. The cache_control
 wrapper is `prompt_builder.system_message_blocks`, re-exported here so a
 checker call site need not reach across to the extractor's module.
 
@@ -69,9 +69,8 @@ front of the model.
 import json
 from pathlib import Path
 
-from meltiro.bundle import normalise_label
-from meltiro.prompt_builder import (  # noqa: F401
-    EXHIBIT_FOOTNOTE_PREFIX, EXHIBIT_TRANSCRIPTION_PREFIX,
+from meltiro.paper import normalise_label
+from meltiro.prompt_builder import (
     bundle_root_for_prompt, image_block, system_message_blocks)
 from meltiro.reference_lists import substitute_reference_placeholders
 from meltiro.prompt_partials import (
@@ -256,7 +255,7 @@ _IDENTITY_JOIN = "\n"
 def render_study_identity_context(summary):
     """The checker's study-identity line for a resolved summary value.
 
-    `summary` is the per-paper value the orchestrator picked (manifest summary
+    `summary` is the per-paper value the orchestrator picked (the abstract
     or the extracted role:summary field); only the `Summary: ` label is engine
     wording.
     """
@@ -451,6 +450,22 @@ def _context_entry_label(quote_index, quote_count, passage_index,
     return ", ".join(parts) + ":"
 
 
+def _supplement_opening(paper_text, offset):
+    """The line opening the supplement `offset` falls in, when the window
+    starting at `offset` does not hold that whole line, so a window into a
+    supplement names its document. None for the article. (`Paper.quote_text`
+    puts each supplement's text under that line; a paper that spells one is
+    refused at load.)"""
+    marker = "\n--- SUPPLEMENT "
+    line_start = paper_text.rfind("\n", 0, offset) + 1
+    # The opening line itself counts when `offset` falls inside it.
+    at = paper_text.rfind(marker, 0, max(line_start - 1, 0) + len(marker))
+    if at < 0 or at + 1 >= offset:
+        return None
+    end = paper_text.find("\n", at + 1)
+    return paper_text[at + 1:end if end >= 0 else len(paper_text)]
+
+
 def _render_context_block(quotes, paper_text, context_chars):
     """The `_The quote in context_` section appended to the evidence block.
 
@@ -477,6 +492,9 @@ def _render_context_block(quotes, paper_text, context_chars):
         for j, window in enumerate(windows):
             label = _context_entry_label(i, len(quotes), j, len(windows))
             body = render_window(paper_text, window)
+            opening = _supplement_opening(paper_text, window.start)
+            if opening:
+                body = f"{opening}\n\n{body}"
             entries.append(f"{label}\n\n{body}" if label else body)
 
     heading = ("_The quotes in context_" if len(quotes) > 1
@@ -510,12 +528,12 @@ def _render_evidence_block(evidence, image_labels, paper_text=None,
     extractor's argument belongs in the field's `notes`, rendered separately
     (`_render_notes_block`); prose smuggled inside the evidence string stays
     withheld. The image labels are returned so the caller can attach the
-    cropped PNGs as content blocks.
+    pictures as content blocks.
 
     With `paper_text` and a positive `context_chars`, each quote is followed
     by the paper text surrounding it (see `_render_context_block`) — paper
     content, not extractor argument. An `<img>` citation has no text
-    position, so image evidence is unaffected: the cropped PNG is attached
+    position, so image evidence is unaffected: the picture is attached
     and is itself the evidence. An evidence string carrying no tags at all
     cites no image, so the whole content is treated as a single quote.
     """
@@ -543,16 +561,16 @@ def _render_evidence_block(evidence, image_labels, paper_text=None,
             ]
             if len(valid_imgs) == 1:
                 sections.append(
-                    f"Image reference: `{valid_imgs[0]}`; the cropped "
+                    f"Image reference: `{valid_imgs[0]}`; the "
                     "image is attached above; treat it AS the evidence."
                 )
             elif valid_imgs:
                 sections.append(
-                    "Image references (cropped images attached above): "
+                    "Image references (images attached above): "
                     + ", ".join(f"`{img}`" for img in valid_imgs)
                 )
         # The labels AS THE EVIDENCE SPELLS THEM. Both sides of the lookup
-        # that finds each crop go through `normalise_label` (see
+        # that finds each picture go through `normalise_label` (see
         # `_attach_image_block`), so the spelling here only changes what the
         # label block PRINTS — and printing `[table_01]` above an evidence
         # line that says `Table_01` puts two spellings of one label in one
@@ -574,27 +592,19 @@ def _join_sections(sections):
     return "\n\n".join(s for s in sections if s)
 
 
+# What introduces a cited exhibit's footnotes and, for a table, its HTML,
+# under its name. Words rather than tags: they sit in a message a model reads.
+EXHIBIT_FOOTNOTE_PREFIX = "Footnote:"
+EXHIBIT_TRANSCRIPTION_PREFIX = "Content as text:"
+
+
 def _image_label_block(label, notes=None, tables=None):
-    """The text block that precedes an attached image, so the checker can
-    correlate the PNG with the image reference in the text body.
+    """The text block before an attached picture: its name, then the
+    exhibit's footnotes and, for a table, its HTML, where it has them.
 
-    The label alone, and where the bundle's declaration records the exhibit's
-    printed footnote, that footnote under it. A footnote is normally printed on the
-    crop as well, in the smallest print on it, so supplying it as text is the
-    exhibit's own qualifications made legible rather than context from outside
-    the exhibit — which is what keeps it on the right side of the checker's
-    deliberately narrow view.
-
-    The transcription, where the bundle carries one, is on that same side of
-    the line and for the same reason: it is the exhibit's content, the very
-    thing the crop is a picture of, so supplying it as text lets the checker
-    read a cell instead of squinting at one. It adds nothing the exhibit does
-    not already say.
-
-    The paper's caption stays out on that same reading: it describes the
-    exhibit from the outside, and a description is the kind of thing that
-    steers a verdict, where small print is something the checker would
-    otherwise have to squint at.
+    Both are the exhibit's own content, which the checker would otherwise
+    read off pixels. The caption stays out: it describes the exhibit from
+    outside, which is the kind of thing that steers a verdict.
     """
     key = normalise_label(label)
     block = f"[{label}]"
@@ -608,25 +618,14 @@ def _image_label_block(label, notes=None, tables=None):
 
 
 def _attach_image_block(label, figures):
-    """The image content block for one image-cited field's crop.
-
-    `figures` is the whole bundle's `label -> png_bytes` map, carrying the
-    bytes `load_bundle` read, so the crop the checker is sent under a label is
-    the crop the extractor was shown under it.
-
-    Both sides of the lookup go through `normalise_label`, which is what a
-    label MEANS here: a model writes one as it reads it, and the evidence line
-    the checker is answering may spell `Table_01` where the manifest declares
-    `table_01`. Returns None for a label the bundle has no crop for, which
-    the caller renders as an attachment it simply does not make.
-    """
-    if not figures:
-        return None
+    """The image block for one cited picture, from the paper's one read of
+    it (`figures`, name -> bytes, looked up normalised), or None for a name
+    with no picture."""
     lookup = {normalise_label(k): v for k, v in figures.items()}
-    png_bytes = lookup.get(normalise_label(label))
-    if png_bytes is None:
+    data = lookup.get(normalise_label(label))
+    if data is None:
         return None
-    return image_block(png_bytes)
+    return image_block(data)
 
 
 def build_checker_user_message(
@@ -657,22 +656,18 @@ def build_checker_user_message(
             (study, record) are never shown to the checker.
         identity_context: study-identity summary string (study) or the study
             context plus the record context label (record).
-        image_labels: the labels an `<img>` citation may name, under the key
-            `bundle.normalise_label` defines (`PaperBundle.citable_labels`).
-            Used to tell image-sourced evidence from a label the bundle has no
-            crop for.
+        image_labels: the names an `<img>` citation may give, normalised
+            (`Paper.citable_labels`).
         partials_dir: REQUIRED; the config bundle's `prompts/partials/`
             (`ConfigBundle.partials_dir`). The scaffold comes from the engine
             prompt `checker_user`, and this is where a bundle's override of
             it is read from.
-        figures: the whole bundle's crops (label -> png bytes, as
-            `PaperBundle.all_figure_bytes` read them). Used to attach the
-            cropped PNG for image-cited evidence.
-        exhibit_notes: label -> footnote map (`PaperBundle.exhibit_notes`),
-            rendered under the label of each attached crop that prints one.
-        exhibit_tables: label -> transcription markup, rendered under the
-            label of each attached crop the bundle transcribes.
-        paper_text: the paper's full text, used to window the surrounding
+        figures: the whole paper's pictures (name -> bytes,
+            `Paper.all_figure_bytes`), attached for image-cited evidence.
+        exhibit_notes: name -> footnotes (`Paper.all_exhibit_notes`).
+        exhibit_tables: name -> a table's HTML (`Paper.all_table_html`).
+        paper_text: the text quotes are checked against
+            (`Paper.quote_text`), used to window the surrounding
             context around each quote. None means no context is rendered.
         context_chars: characters of surrounding paper text shown on each
             side of a matched quote (`checker_context_chars` in
@@ -682,7 +677,7 @@ def build_checker_user_message(
 
     Returns a list of content blocks suitable for the user message of the
     checker call: the rendered text as one block, preceded for an
-    image-sourced field by a label block and the cropped PNG per image
+    image-sourced field by a label block and the picture per image
     its evidence cites. No cache_control on any of them: what the checker's
     calls share is the system prompt, and that is where the marker goes
     (`prompt_builder.system_message_blocks`); this message is one field's.
@@ -721,12 +716,9 @@ def build_checker_user_message(
 
     blocks = [{"type": "text", "text": rendered}]
 
-    # Attach every cropped PNG referenced by an <img>...</img> tag in the
-    # evidence string. Images go BEFORE the text in the user message, so the
-    # checker reads the question after the image it is about; a tiny "[label]"
-    # block precedes each image so the checker can correlate them with the
-    # references in the text body, carrying the exhibit's printed footnote
-    # where the bundle's declaration records one.
+    # Attach every picture an <img>...</img> tag in the evidence names,
+    # BEFORE the text, so the checker reads the question after the image it
+    # is about; a "[name]" block precedes each one.
     if image_attach_labels and figures:
         image_blocks = []
         for label in image_attach_labels:

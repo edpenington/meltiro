@@ -10,7 +10,7 @@ import dataclasses
 from types import SimpleNamespace
 
 from direktoro import NormalisedResponse, NormalisedUsage
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.config_bundle import load_config_bundle
 from meltiro.extraction_record import ExtractionRecord
 from meltiro.orchestrator import Orchestrator
@@ -713,14 +713,13 @@ class TestReplayByteIdentity:
 
 class TestImageLabelNormalisation:
     def test_labels_are_stripped_and_lowercased(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         config = load_config_bundle(config_dir)
-        bundle = load_bundle(bundle_minimal_dir)
-        png = tmp_path / "fig.png"
-        png.write_bytes(b"\x89PNG\r\n\x1a\n")
+        bundle = load_paper(paper_minimal_dir)
+        png = b"\x89PNG\r\n\x1a\n"
         # Messy labels: leading/trailing space and mixed case.
         bundle = dataclasses.replace(
-            bundle, figures={"  Figure_01 ": png, "TABLE_02": png})
+            bundle, figure_bytes={"  Figure_01 ": png, "TABLE_02": png})
         orch = Orchestrator(
             config, bundle, tmp_path / "runs",
             extractor_model="claude-opus-4-7",
@@ -759,9 +758,9 @@ class TestTruncationNamesTheCapAndTheKey:
     """
 
     def test_the_extractor_call_reports_its_own_cap_and_key(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         orch = Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_minimal_dir),
+            load_config_bundle(config_dir), load_paper(paper_minimal_dir),
             tmp_path / "runs",
             extractor_model="claude-opus-4-7",
             review_model="claude-opus-4-7",

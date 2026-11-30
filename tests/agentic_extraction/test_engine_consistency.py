@@ -21,7 +21,7 @@ from direktoro import (
     NormalisedUsage, ProviderRateLimitError, RETRY_BACKOFF_SECONDS, Thinking,
     known_models, model_info)
 from meltiro import cli
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig, check_one_field
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import CheckerError, RatesConfigError
@@ -159,7 +159,7 @@ class TestTheCheckerRetriesOnTheSharedSchedule:
 
 def _orch(config_dir, bundle_dir, out_dir):
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model="claude-opus-4-8",
         checker_config=CheckerConfig(max_tokens=4096,
                                      checker_model="claude-sonnet-4-6"),
@@ -172,7 +172,7 @@ def _orch(config_dir, bundle_dir, out_dir):
 class TestOneCheckerAdapterPerRun:
 
     def test_the_adapter_is_built_once_and_reused(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # A fresh adapter per fan-out is a fresh provider client, and with it a
         # fresh connection pool, for every tool call the run makes.
         built = []
@@ -183,14 +183,14 @@ class TestOneCheckerAdapterPerRun:
             return object()
         monkeypatch.setattr(orch_mod, "_build_checker_adapter", _build)
 
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         first = orch._checker_adapter()
         assert orch._checker_adapter() is first
         assert orch._checker_adapter() is first
         assert built == ["claude-sonnet-4-6"]
 
     def test_the_fan_out_is_handed_that_adapter(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         import meltiro.orchestrator as orch_mod
 
         seen = {}
@@ -200,7 +200,7 @@ class TestOneCheckerAdapterPerRun:
             return {}
         monkeypatch.setattr(orch_mod, "run_checker_batch", _fake_batch)
 
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         orch.prepare_new_session()
         sentinel = object()
         orch._cached_checker_adapter = sentinel
@@ -220,7 +220,7 @@ class TestAnInertThinkingFieldIsNamed:
 
     def _routed_orch(self, config_dir, bundle_dir, out_dir, thinking):
         return Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+            load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
             extractor_model="z-ai/glm-5v-turbo",
             checker_config=CheckerConfig(max_tokens=4096,
                                          checker_model="claude-sonnet-4-6"),
@@ -230,10 +230,10 @@ class TestAnInertThinkingFieldIsNamed:
         )
 
     def test_a_mode_that_reaches_nothing_is_warned_about(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # `Thinking(mode="adaptive")` resolves to nothing at all on this
         # model's wire, so the configured value moves no fingerprint.
-        orch = self._routed_orch(config_dir, bundle_minimal_dir,
+        orch = self._routed_orch(config_dir, paper_minimal_dir,
                                  tmp_path / "runs", Thinking(mode="adaptive"))
         orch._warn_inert_decoding_params()
         err = capsys.readouterr().err
@@ -241,17 +241,17 @@ class TestAnInertThinkingFieldIsNamed:
         assert "thinking_mode" in err
 
     def test_an_effort_that_does_reach_the_wire_is_not_warned_about(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # The pair: the same model DOES carry an effort, so nothing is inert.
-        orch = self._routed_orch(config_dir, bundle_minimal_dir,
+        orch = self._routed_orch(config_dir, paper_minimal_dir,
                                  tmp_path / "runs", Thinking(effort="low"))
         orch._warn_inert_decoding_params()
         assert "thinking_effort" not in capsys.readouterr().err
 
     def test_the_configured_values_carry_the_thinking_keys(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         orch = self._routed_orch(
-            config_dir, bundle_minimal_dir, tmp_path / "runs",
+            config_dir, paper_minimal_dir, tmp_path / "runs",
             Thinking(mode="adaptive", effort="low"))
         configured = orch._configured_decoding_values()["extractor"]
         assert configured["thinking_mode"] == "adaptive"
@@ -270,7 +270,7 @@ _DEARER = Rates(input_per_1m=9.0, output_per_1m=45.0,
 
 def _priced_orch(config_dir, bundle_dir, out_dir, card):
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model="claude-opus-4-8",
         checker_config=CheckerConfig(max_tokens=1024,
                                      checker_model="claude-sonnet-4-6"),
@@ -291,14 +291,14 @@ class TestAResumeRecordsRatesThatMoved:
                 if e.get("event") == "resumed"]
 
     def test_changed_cards_ride_the_resumed_event(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         out = tmp_path / "runs"
-        first = _priced_orch(config_dir, bundle_minimal_dir, out, _CARD)
+        first = _priced_orch(config_dir, paper_minimal_dir, out, _CARD)
         first.prepare_new_session()
         first._checkpoint_usage_to_meta()
         first.session.write_meta()
 
-        second = _priced_orch(config_dir, bundle_minimal_dir, out, _DEARER)
+        second = _priced_orch(config_dir, paper_minimal_dir, out, _DEARER)
         second.resume_session(first.session.session_dir)
 
         event, = self._resumed_events(second)
@@ -306,16 +306,16 @@ class TestAResumeRecordsRatesThatMoved:
         assert event["cost_rates"]["extractor"]["input_per_1m"] == 9.0
 
     def test_unchanged_cards_say_nothing(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The ordinary case. Recording it every resume would bury the segment
         # where the numbers actually moved.
         out = tmp_path / "runs"
-        first = _priced_orch(config_dir, bundle_minimal_dir, out, _CARD)
+        first = _priced_orch(config_dir, paper_minimal_dir, out, _CARD)
         first.prepare_new_session()
         first._checkpoint_usage_to_meta()
         first.session.write_meta()
 
-        second = _priced_orch(config_dir, bundle_minimal_dir, out, _CARD)
+        second = _priced_orch(config_dir, paper_minimal_dir, out, _CARD)
         second.resume_session(first.session.session_dir)
 
         event, = self._resumed_events(second)
@@ -414,12 +414,12 @@ class TestCacheWritesArePricedByTier:
 class TestTheRunPricesByTier:
 
     def test_a_one_hour_write_is_priced_at_its_own_rate(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         from types import SimpleNamespace
         card = Rates(input_per_1m=0.0, output_per_1m=0.0,
                      cache_read_per_1m=0.0, cache_write_per_1m=10.0,
                      cache_write_1h_per_1m=16.0)
-        orch = _priced_orch(config_dir, bundle_minimal_dir,
+        orch = _priced_orch(config_dir, paper_minimal_dir,
                             tmp_path / "runs", card)
         orch.prepare_new_session()
         orch._accumulate_usage(

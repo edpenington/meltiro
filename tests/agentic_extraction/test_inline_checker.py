@@ -264,7 +264,8 @@ def _live_orch(tmp_path, template, paper_text, image_labels, *,
     orch.image_tables = {}
     orch.image_figures = {}
     orch.paper_text = paper_text
-    orch.bundle = SimpleNamespace(figures={}, tables={})
+    orch.quote_text = paper_text
+    orch.paper = SimpleNamespace(figures={}, tables={})
     orch.config = SimpleNamespace(partials_dir="/unused",
                                   checker_system_path="/unused")
     orch.checker_config = SimpleNamespace(checker_model="claude-sonnet-4-6",

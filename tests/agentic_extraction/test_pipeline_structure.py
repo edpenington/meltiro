@@ -22,7 +22,7 @@ import yaml
 
 import meltiro.cli as cli
 import meltiro.orchestrator as orch_mod
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import AgenticExtractionError, ResumeRefused
@@ -57,7 +57,7 @@ def _orch(config_dir, bundle_dir, out_dir, *, max_checks_per_field, final_review
     """A real Orchestrator over the shipped config + synthetic bundle, wired
     for the requested structure. A disabled stage may pass model=None."""
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model=EXTRACTOR,
@@ -195,10 +195,10 @@ def _write_config(src_config, dst, *, drop_models=(), extra=None):
 # ---------------------------------------------------------------------------
 
 def test_structure_recorded_with_null_fps_and_distinct_config_fps(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     metas = {}
     for name, (rounds, review) in STRUCTURES.items():
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / name,
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / name,
                      max_checks_per_field=rounds, final_review=review,
                      checker_model=(CHECKER if rounds > 0 else None),
                      review_model=(REVIEWER if review else None))
@@ -239,9 +239,9 @@ def test_structure_recorded_with_null_fps_and_distinct_config_fps(
 # ---------------------------------------------------------------------------
 
 def test_run_fires_correct_stages_per_structure(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     for name, (checks, review) in STRUCTURES.items():
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / name,
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / name,
                      max_checks_per_field=checks, final_review=review,
                      checker_model=(CHECKER if checks > 0 else None),
                      review_model=(REVIEWER if review else None))
@@ -282,14 +282,14 @@ def test_run_fires_correct_stages_per_structure(
 # ---------------------------------------------------------------------------
 
 def test_disabled_stage_models_null_in_meta_and_run_log(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     from meltiro.run_log import load_log
 
     out = tmp_path / "runs"
     # The CLI passes pipeline.yaml's checker/review models through even when
     # the stages are disabled; reproduce that by supplying non-None models but
     # turning both stages off.
-    orch = _orch(config_dir, bundle_minimal_dir, out,
+    orch = _orch(config_dir, paper_minimal_dir, out,
                  max_checks_per_field=0, final_review=False,
                  checker_model=CHECKER, review_model=REVIEWER)
     orch.prepare_new_session()
@@ -313,11 +313,11 @@ def test_disabled_stage_models_null_in_meta_and_run_log(
 
 
 def test_enabled_stage_models_recorded_in_meta_and_run_log(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     from meltiro.run_log import load_log
 
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out,
+    orch = _orch(config_dir, paper_minimal_dir, out,
                  max_checks_per_field=2, final_review=True,
                  checker_model=CHECKER, review_model=REVIEWER)
     orch.prepare_new_session()
@@ -341,8 +341,8 @@ def test_enabled_stage_models_recorded_in_meta_and_run_log(
 # ---------------------------------------------------------------------------
 
 def test_max_checks_per_field_zero_skips_checker_entirely(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=0, final_review=False,
                  checker_model=None, review_model=None)
     orch.prepare_new_session()
@@ -366,8 +366,8 @@ def test_max_checks_per_field_zero_skips_checker_entirely(
 # ---------------------------------------------------------------------------
 
 def test_final_review_false_skips_reviewer_entirely(
-        config_dir, bundle_minimal_dir, tmp_path):
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path):
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=0, final_review=False,
                  checker_model=None, review_model=None)
     orch.prepare_new_session()
@@ -386,13 +386,13 @@ def test_final_review_false_skips_reviewer_entirely(
 # ---------------------------------------------------------------------------
 
 def test_extractor_without_key_raises_naming_the_env_var(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The variable the extractor model's key lives in is unset, so no adapter
     # can be built. The stage refuses by name, before any call is attempted,
     # so an operator is told which variable to set rather than reading a 401.
     env = model_info(EXTRACTOR).api_key_env
     monkeypatch.delenv(env, raising=False)
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=0, final_review=False)
     orch.prepare_new_session()
     with pytest.raises(AgenticExtractionError) as excinfo:
@@ -401,7 +401,7 @@ def test_extractor_without_key_raises_naming_the_env_var(
 
 
 def test_review_on_without_key_raises_not_skips(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The reviewer's key variable is unset, so the review adapter resolves to
     # None, which raises and names the variable to set. Returning review_clean
     # instead would report a review that never happened. Called directly, past
@@ -409,7 +409,7 @@ def test_review_on_without_key_raises_not_skips(
     # entered.
     env = model_info(REVIEWER).api_key_env
     monkeypatch.delenv(env, raising=False)
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=0, final_review=True)
     orch.prepare_new_session()
     with pytest.raises(AgenticExtractionError) as excinfo:
@@ -418,13 +418,13 @@ def test_review_on_without_key_raises_not_skips(
 
 
 def test_run_review_on_without_key_finalises_error(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The loud failure propagates through run() to an "error" status: a run
     # that asked for a review must not ship an un-reviewed extraction. The
     # reviewer is on a provider of its own here, so the run is short of exactly
     # one key and it is the reviewer's.
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=0, final_review=True,
                  review_model="gpt-5.6-sol")
     orch.prepare_new_session()
@@ -441,9 +441,9 @@ def test_run_review_on_without_key_finalises_error(
 # ---------------------------------------------------------------------------
 
 def test_preflight_missing_extractor_key_raises(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     monkeypatch.delenv(model_info(EXTRACTOR).api_key_env, raising=False)
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=0, final_review=False)
     orch.prepare_new_session()
     with pytest.raises(AgenticExtractionError) as excinfo:
@@ -454,13 +454,13 @@ def test_preflight_missing_extractor_key_raises(
 
 
 def test_preflight_missing_review_key_raises(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The question is per model, not per run: every other provider's key is
     # present, and a GPT reviewer still needs OPENAI_API_KEY, because that is
     # the variable `build_adapter` will read for that model. Only the review
     # stage is flagged, and the message names the variable to set.
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=0, final_review=True,
                  review_model="gpt-5.6-sol")
     orch.prepare_new_session()
@@ -472,14 +472,14 @@ def test_preflight_missing_review_key_raises(
 
 
 def test_preflight_missing_checker_key_rejected_before_extractor_spends(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # A missing checker key discovered mid-round, after the extractor has
     # fully spent, degrades EVERY field to a challenge, so the preflight
     # rejects it before the extractor loop is ever entered. Extractor key
     # present; checker (routed GLM) key unset. The checker's GLM routes
     # through OpenRouter, so the missing key it names is OPENROUTER_API_KEY.
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=2, final_review=False,
                  checker_model="z-ai/glm-5v-turbo")
     orch.prepare_new_session()
@@ -497,14 +497,14 @@ def test_preflight_missing_checker_key_rejected_before_extractor_spends(
 
 
 def test_preflight_skipped_for_dry_run_without_keys(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # Dry-run needs no keys for any stage: it never enters the live loop, so no
     # preflight runs and no session is created. dry_run_report renders the
     # instrument (all three stage fingerprints present) with not one key
     # variable set.
     for env in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(env, raising=False)
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                  max_checks_per_field=2, final_review=True,
                  dry_run=True)
     report = orch.dry_run_report()
@@ -521,28 +521,28 @@ def test_preflight_skipped_for_dry_run_without_keys(
 # ---------------------------------------------------------------------------
 
 def test_resume_refused_when_reviewer_toggled(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
-    started = _orch(config_dir, bundle_minimal_dir, out,
+    started = _orch(config_dir, paper_minimal_dir, out,
                     max_checks_per_field=2, final_review=True)
     started.prepare_new_session()  # leaves the session in_progress
     session_dir = started.session.session_dir
 
-    resumed = _orch(config_dir, bundle_minimal_dir, out,
+    resumed = _orch(config_dir, paper_minimal_dir, out,
                     max_checks_per_field=2, final_review=False, review_model=None)
     with pytest.raises(ResumeRefused):
         resumed.resume_session(session_dir)
 
 
 def test_resume_refused_when_checker_toggled(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
-    started = _orch(config_dir, bundle_minimal_dir, out,
+    started = _orch(config_dir, paper_minimal_dir, out,
                     max_checks_per_field=2, final_review=True)
     started.prepare_new_session()
     session_dir = started.session.session_dir
 
-    resumed = _orch(config_dir, bundle_minimal_dir, out,
+    resumed = _orch(config_dir, paper_minimal_dir, out,
                     max_checks_per_field=0, final_review=True, checker_model=None)
     with pytest.raises(ResumeRefused):
         resumed.resume_session(session_dir)
@@ -559,7 +559,7 @@ def _dry_run_args(cfg, bundle_dir, out_dir, *extra):
 
 
 def test_cli_dry_run_all_structures_without_disabled_stage_models(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A disabled stage's model is dropped from pipeline.yaml entirely: the run
     # must still succeed, proving it is genuinely not required.
     matrix = {
@@ -574,17 +574,17 @@ def test_cli_dry_run_all_structures_without_disabled_stage_models(
     for name, (extra, drop) in matrix.items():
         cfg = _write_config(config_dir, tmp_path / f"cfg_{name}",
                             drop_models=drop, extra=extra)
-        args = _dry_run_args(cfg, bundle_minimal_dir, tmp_path / f"out_{name}")
+        args = _dry_run_args(cfg, paper_minimal_dir, tmp_path / f"out_{name}")
         assert cli._cmd_extract(args) == 0, name
 
 
 def test_cli_missing_required_review_model_fails(
-        config_dir, bundle_minimal_dir, tmp_path, capsys):
+        config_dir, paper_minimal_dir, tmp_path, capsys):
     # Reviewer ON but review_model absent: fail loudly before any spend.
     cfg = _write_config(config_dir, tmp_path / "cfg",
                         drop_models=("review_model",),
                         extra=dict(max_checks_per_field=2, final_review=True))
-    args = _dry_run_args(cfg, bundle_minimal_dir, tmp_path / "out")
+    args = _dry_run_args(cfg, paper_minimal_dir, tmp_path / "out")
     with pytest.raises(SystemExit) as excinfo:
         cli._cmd_extract(args)
     assert excinfo.value.code == 1
@@ -592,12 +592,12 @@ def test_cli_missing_required_review_model_fails(
 
 
 def test_cli_missing_required_checker_model_fails(
-        config_dir, bundle_minimal_dir, tmp_path, capsys):
+        config_dir, paper_minimal_dir, tmp_path, capsys):
     # Checker ON but checker_model absent: fail loudly.
     cfg = _write_config(config_dir, tmp_path / "cfg",
                         drop_models=("checker_model",),
                         extra=dict(max_checks_per_field=2, final_review=False))
-    args = _dry_run_args(cfg, bundle_minimal_dir, tmp_path / "out")
+    args = _dry_run_args(cfg, paper_minimal_dir, tmp_path / "out")
     with pytest.raises(SystemExit) as excinfo:
         cli._cmd_extract(args)
     assert excinfo.value.code == 1
@@ -605,18 +605,18 @@ def test_cli_missing_required_checker_model_fails(
 
 
 def test_cli_disabled_stage_unknown_model_not_validated(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A bogus checker_model with the checker OFF must not trip the known-model
     # check: only required (enabled-stage) models are validated.
     cfg = _write_config(config_dir, tmp_path / "cfg",
                         extra=dict(max_checks_per_field=0, final_review=True,
                                    checker_model="totally-not-a-real-model"))
-    args = _dry_run_args(cfg, bundle_minimal_dir, tmp_path / "out")
+    args = _dry_run_args(cfg, paper_minimal_dir, tmp_path / "out")
     assert cli._cmd_extract(args) == 0
 
 
 def test_cli_no_final_review_flag_overrides_pipeline(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # review_model is dropped; the reviewer defaults on, so without the flag the
     # run fails for a missing review_model. --no-final-review disables the
     # reviewer, and the same config then dry-runs clean with no review model.
@@ -624,8 +624,8 @@ def test_cli_no_final_review_flag_overrides_pipeline(
                         drop_models=("review_model",),
                         extra=dict(max_checks_per_field=2))
     with pytest.raises(SystemExit):
-        cli._cmd_extract(_dry_run_args(cfg, bundle_minimal_dir,
+        cli._cmd_extract(_dry_run_args(cfg, paper_minimal_dir,
                                        tmp_path / "out_fail"))
-    ok = _dry_run_args(cfg, bundle_minimal_dir, tmp_path / "out_ok",
+    ok = _dry_run_args(cfg, paper_minimal_dir, tmp_path / "out_ok",
                        "--no-final-review")
     assert cli._cmd_extract(ok) == 0

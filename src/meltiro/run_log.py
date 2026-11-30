@@ -352,29 +352,56 @@ def source_hash():
 def alteksto_version():
     """The installed alteksto's version string, or None when it is absent.
 
-    alteksto owns the paper bundle format: it decides whether a directory is
-    a bundle at all, and which files under `figures/` are the crops a run
-    attaches. So it is what a run's INPUT was admitted by, and a record that
-    named the engine and the paper but not the version that read the paper
-    would leave a reader unable to say which contract the input met.
-
-    It reaches no fingerprint, and that is deliberate rather than an
-    oversight. An engine fingerprint answers "was this the same question",
-    and a validator that accepts a bundle changes nothing about the question
-    asked of it; what the enumeration actually produced is already hashed on
-    the paper axis, as sorted (label, content-digest) pairs in `figures_fp`.
-    So the version is recorded and compared by a human, beside the versions
-    that do move fingerprints.
-
-    Read lazily and None rather than an exception on ImportError, matching
-    `direktoro_version()`, so a record can still be written by a tree where
-    the import has gone missing.
+    alteksto validates the paper package a run is handed and renders the text
+    and pictures every role is shown, so a record names it beside the engine.
+    What it rendered is hashed on the paper axes (`text_fp`, `figures_fp`);
+    the version that produced the package is in `package.json`, hashed in
+    `sidecar_fp`. None rather than an exception on ImportError, matching
+    `direktoro_version()`.
     """
     try:
         import alteksto
     except ImportError:
         return None
     return getattr(alteksto, "__version__", None)
+
+
+def alteksto_commit():
+    """The commit the installed alteksto was installed from, as pip recorded
+    it in `direct_url.json`, or None (an index install, a local directory,
+    or alteksto absent)."""
+    import json
+    from importlib import metadata
+
+    try:
+        raw = metadata.distribution("alteksto").read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return None
+    if not raw:
+        return None
+    return (json.loads(raw).get("vcs_info") or {}).get("commit_id")
+
+
+def alteksto_source_hash():
+    """A sha256 of the installed `alteksto.format` source, the code that
+    validates and renders a package, by the recipe `source_hash` uses; None
+    when it cannot be read. A version names a release; this names the
+    renderer that ran, so two runs whose text differs only because alteksto
+    rendered it differently can say so."""
+    try:
+        import alteksto.format as fmt
+    except ImportError:
+        return None
+    here = getattr(fmt, "__file__", None)
+    return _hash_tree(Path(here).parent, ("*.py",)) if here else None
+
+
+def alteksto_identity():
+    """`{alteksto_version, alteksto_commit, alteksto_source_hash}`, as a run
+    records them."""
+    return {"alteksto_version": alteksto_version(),
+            "alteksto_commit": alteksto_commit(),
+            "alteksto_source_hash": alteksto_source_hash()}
 
 
 def direktoro_version():
@@ -391,7 +418,7 @@ def direktoro_version():
     Read lazily, inside the function, and None rather than an exception when
     the import fails: `import meltiro` must keep working with direktoro absent
     (a consumer that installs the wheel `--no-deps` has none, and reads and
-    validates bundles without ever placing a call). None is the absent marker
+    validates packages without ever placing a call). None is the absent marker
     a run record carries, on the same terms as an absent `git_commit`, and it
     folds into the engine fingerprint as its own fixed token so an engine with
     no direktoro is never mistaken for one with a direktoro whose version went

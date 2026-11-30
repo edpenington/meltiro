@@ -1,30 +1,19 @@
 """Stress the input-handling code against full-length, real-shaped paper text.
 
-The rest of the suite runs on `tests/fixtures/bundle_minimal/`, whose text is
-tiny and flat. Nothing there carries the unicode (ligatures, smart quotes, en
-dashes in ranges, Greek letters, minus signs), the markdown tables, or the
-length of a converted paper, so the bundle loader, the verbatim-quote checker
-and the prompt builders would otherwise never meet the kinds of text they
-handle in production.
+Two committed packages, both original prose written for this suite, so the
+repo redistributes nothing, but with the typography of a converted paper,
+which is what the code has to survive:
 
-These tests use two committed bundles. Both are original prose written for
-this suite, so the repo redistributes nothing, but the TYPOGRAPHY is the
-typography of a converted paper, which is the part the code has to survive:
+  - `syn-flexural` (a one-year depot cohort study): four tables as data, a
+    figure, en/em dashes, curly quotes, non-breaking and thin spaces.
+  - `syn-degradation` (a durability-score methods paper): the minus sign
+    U+2212 in exponents, the multiplication sign, the Greek letter beta, thin
+    spaces, accented author names.
 
-  - `bundle_tables` (`syn-flexural`, a one-year depot cohort study): markdown
-    tables, a figure, en/em dashes, curly quotes, non-breaking and thin
-    spaces.
-  - `bundle_unicode` (`syn-degradation`, a durability-score methods paper):
-    the minus sign U+2212 in exponents, the multiplication sign, the Greek
-    letter beta, thin spaces, and accented author names.
-
-The fixtures are committed files: nothing here touches the network (the guard
-in conftest.py enforces that suite-wide).
-
-Where a text-handling behaviour is non-obvious, the test asserts and documents
-the code's ACTUAL contract rather than an assumed one.
-`TestMarkdownEmphasisIsLiteral` covers the one interaction that reads as a
-surprise.
+Each is read as a run reads it, through alteksto's rendition, so the text
+here is markdown with tables as HTML. Where a text-handling behaviour is
+non-obvious, the test asserts the code's ACTUAL contract;
+`TestMarkdownEmphasisIsLiteral` covers the one that reads as a surprise.
 """
 
 import json
@@ -33,9 +22,9 @@ from pathlib import Path
 
 import pytest
 
-from alteksto.bundle import validate_bundle
+from alteksto.format.package import package_problems
 from meltiro import cli
-from meltiro.bundle import PaperBundle, load_bundle
+from meltiro.paper import Paper, load_paper
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import AgenticExtractionError
 from meltiro.orchestrator import Orchestrator
@@ -58,50 +47,47 @@ from meltiro.template import load_template
 # ---------------------------------------------------------------------------
 
 class TestRealBundleLoading:
-    def test_tables_bundle_valid(self, bundle_tables_dir):
-        # The validator inspects manifest.json, text.md and figures/ only. Any
-        # other file sitting at the bundle root is ignored, NOT rejected.
-        assert validate_bundle(bundle_tables_dir) == []
+    def test_tables_package_valid(self, paper_tables_dir):
+        assert package_problems(paper_tables_dir) == []
 
-    def test_unicode_bundle_valid(self, bundle_unicode_dir):
-        assert validate_bundle(bundle_unicode_dir) == []
+    def test_unicode_package_valid(self, paper_unicode_dir):
+        assert package_problems(paper_unicode_dir) == []
 
-    def test_tables_bundle_loads(self, bundle_tables_dir):
-        b = load_bundle(bundle_tables_dir)
-        assert isinstance(b, PaperBundle)
+    def test_tables_bundle_loads(self, paper_tables_dir):
+        b = load_paper(paper_tables_dir)
+        assert isinstance(b, Paper)
         assert b.study_id == "syn-flexural"
         assert b.doi == "10.0000/syn.0002"
         assert b.summary and "flexural" in b.summary
-        # Exact figure-label discovery: the one committed PNG's stem is its
-        # label, and that stem is the citation token the extractor would use.
-        assert set(b.figures) == {"figure_01"}
-        assert b.figures["figure_01"].name == "figure_01.png"
-        # Real markdown tables survived the round-trip into text.md.
-        assert "| --- |" in b.text
+        # One picture, named by its exhibit id; four tables as data in the
+        # text, with no picture.
+        assert set(b.figure_bytes) == {"figure_01"}
+        assert b.figure_bytes["figure_01"] == (
+            paper_tables_dir / "figure_01.png").read_bytes()
+        assert b.text.count("<table>") == 4
         assert "Odds ratio for Flexural Cracking" in b.text
 
-    def test_unicode_bundle_loads(self, bundle_unicode_dir):
-        b = load_bundle(bundle_unicode_dir)
+    def test_unicode_bundle_loads(self, paper_unicode_dir):
+        b = load_paper(paper_unicode_dir)
         assert b.study_id == "syn-degradation"
         assert b.doi == "10.0000/syn.0003"
-        # No figures/ directory: figure discovery yields the empty mapping.
-        assert b.figures == {}
+        assert b.figure_bytes == {}
         assert "SPLINE-CD" in b.text
 
-    def test_neither_bundle_redistributes_anything(self, bundle_tables_dir,
-                                                    bundle_unicode_dir):
+    def test_neither_bundle_redistributes_anything(self, paper_tables_dir,
+                                                    paper_unicode_dir):
         # Both bundles are original prose written for this suite, so there is
         # nothing to attribute and no NOTICE.md to carry. A NOTICE here would
         # be a false provenance record, which is worse than none: assert its
         # absence rather than leaving the question open.
-        for d in (bundle_tables_dir, bundle_unicode_dir):
+        for d in (paper_tables_dir, paper_unicode_dir):
             assert not (d / "NOTICE.md").exists(), d.name
 
-    def test_validate_bundle_cli_reports_ok(self, bundle_tables_dir,
-                                            bundle_unicode_dir, capsys):
+    def test_validate_bundle_cli_reports_ok(self, paper_tables_dir,
+                                            paper_unicode_dir, capsys):
         with pytest.raises(SystemExit) as excinfo:
-            cli.main(["validate-bundle", str(bundle_tables_dir),
-                      str(bundle_unicode_dir)])
+            cli.main(["validate-package", str(paper_tables_dir),
+                      str(paper_unicode_dir)])
         assert (excinfo.value.code or 0) == 0
         out = capsys.readouterr().out
         assert out.count("OK:") == 2
@@ -121,13 +107,13 @@ class TestRealBundleLoading:
 # and asserts what the code actually does with it.
 
 @pytest.fixture
-def flexural_text(bundle_tables_dir):
-    return load_bundle(bundle_tables_dir).text
+def flexural_text(paper_tables_dir):
+    return load_paper(paper_tables_dir).text
 
 
 @pytest.fixture
-def degradation_text(bundle_unicode_dir):
-    return load_bundle(bundle_unicode_dir).text
+def degradation_text(paper_unicode_dir):
+    return load_paper(paper_unicode_dir).text
 
 
 class TestRealTextQuoteChecking:
@@ -162,9 +148,10 @@ class TestRealTextQuoteChecking:
         assert find_quote("signiﬁcantly predicted", flexural_text)
 
     def test_no_break_space_matches_regular_space(self, flexural_text):
-        # The paper joins "20" and "years" with a non-breaking space.
-        assert "rated over 18 kN" in flexural_text
-        # Verbatim (with the NBSP) matches.
+        # The article joins "18" and "kN" with a non-breaking space, and the
+        # rendition writes every space as an ordinary one.
+        assert "rated over 18 kN" in flexural_text
+        # A quote copied from the article, with the NBSP, still matches.
         assert find_quote("rated over 18 kN", flexural_text)
         # A regular space in the quote matches the NBSP in the paper (NFKC
         # maps NBSP to a normal space, then whitespace collapses).
@@ -173,16 +160,17 @@ class TestRealTextQuoteChecking:
         assert not find_quote("rated over 18kN", flexural_text)
 
     def test_thin_space_matches_regular_space(self, degradation_text):
-        # The methods paper spaces "3.49 x 10" with thin spaces (U+2009)
-        # around a multiplication sign.
-        assert "3.49 × 10" in degradation_text
+        # The article spaces "3.49 x 10" with thin spaces (U+2009) around a
+        # multiplication sign, which the rendition writes as ordinary spaces.
+        assert "3.49 × 10" in degradation_text
+        assert find_quote("3.49 × 10", degradation_text)
         # A quote written with ordinary spaces matches the thin-spaced text.
         assert find_quote("3.49 × 10", degradation_text)
 
     def test_minus_sign_folds_to_hyphen(self, degradation_text):
-        # p-value exponents use the true minus sign U+2212, with a thin space
-        # inside the superscript: "10^- 5^".
-        minus_span = "10^− 5^"
+        # p-value exponents use the true minus sign U+2212, in a superscript
+        # the rendition writes as HTML inside a table cell.
+        minus_span = "10<sup>− 5</sup>"
         assert minus_span in degradation_text
         assert find_quote(minus_span, degradation_text)
         # Swapping the minus sign for an ASCII hyphen still matches: the
@@ -227,8 +215,8 @@ class TestRealTextInterpolationsAndSuggestions:
     """
 
     def test_percent_sign_is_in_the_header_not_the_cell(self, flexural_text):
-        assert "| N (%) |" in flexural_text
-        assert "| 139 (23.6) |" in flexural_text
+        assert "<th>N (%)</th>" in flexural_text
+        assert "<td>139 (23.6)</td>" in flexural_text
         assert "139 (23.6%)" not in flexural_text
 
     def test_cell_quoted_with_the_header_percent_is_refused_and_suggested(
@@ -255,16 +243,17 @@ class TestRealTextInterpolationsAndSuggestions:
         # The trap in running prose rather than a header: this paper writes its
         # effect sizes with square brackets nested inside parentheses. Literal
         # is tried first, so both the odds ratio and its interval come back
-        # verbatim and nothing needs the second reading. The spaces around `=`
-        # in the quotes below are the paper's own THIN spaces (U+2009) and the
-        # range dash is an en dash (U+2013): both are copied from the text
-        # rather than typed, so a "tidy-up" to ASCII would break the match and
-        # is meant to.
-        quote = "(aOR = 0.42 [0.21–0.84])"
+        # verbatim and nothing needs the second reading. The rendition
+        # escapes a square bracket, and the match reads through the escape.
+        quote = "(aOR = 0.42 [0.21–0.84])"
         match = locate_quote(quote, flexural_text)
         assert match
         assert match.reading == "literal"
-        assert flexural_text[match.start:match.end] == quote
+        assert flexural_text[match.start:match.end] == (
+            "(aOR = 0.42 \\[0.21–0.84\\])")
+        # And a quote that copies the escapes matches the same span.
+        assert locate_quote("(aOR = 0.42 \\[0.21–0.84\\])",
+                            flexural_text).start == match.start
         assert find_quote("(OR = 0.29 [0.13–0.64])",
                           flexural_text)
 
@@ -288,29 +277,26 @@ class TestMarkdownEmphasisIsLiteral:
 
     The bundles are markdown, and the conversion renders the paper's inline
     emphasis with markdown markers: an italicised statistical symbol like the
-    sample-size N becomes ``*N*`` in text.md. The verbatim-quote checker runs
-    on the raw text.md, and its normaliser folds unicode but does NOT strip
+    sample-size N becomes ``*N*`` in the rendition. The verbatim-quote checker
+    runs on the rendition, and its normaliser folds unicode but does NOT strip
     markdown syntax. So a quote of an italicised token has to include the
     asterisks; the reader-facing form without them is rejected.
 
     Stripping inline emphasis before matching is the tempting alternative, and
     it is refused: every character the checker agrees to ignore is a character
     a fabricated quote can differ by, and this function is what decides
-    whether a value is supported by the paper. The burden sits on the
-    converter instead.
+    whether a value is supported by the paper.
 
-    Only text carrying inline emphasis exercises this, and the minimal bundle
-    carries none. So this test pins a decision rather than reporting an
-    observation. If it fails because the normaliser has been taught about
+    This test pins a decision rather than reporting an observation. If it fails because the normaliser has been taught about
     markdown, that is the rule being reversed, and it needs to be reversed
     deliberately.
     """
 
     def test_inline_emphasis_markers_are_part_of_verbatim_text(self, degradation_text):
-        # The paper writes the test-set size as an italic N: "(*N*  = 1,227)".
-        assert "*N* = 1,308" in degradation_text
-        # Quoting it WITH the markdown emphasis markers matches (the regular
-        # space also folds to the thin space in the text).
+        # The paper writes the test-set size as an italic N, which the
+        # rendition writes as `*N*`.
+        assert "*N* = 1,308" in degradation_text
+        # Quoting it WITH the markdown emphasis markers matches.
         assert find_quote("*N* = 1,308", degradation_text)
         # Quoting the reader-facing form WITHOUT the asterisks does not match:
         # the normaliser does not strip markdown syntax.
@@ -322,42 +308,42 @@ class TestMarkdownEmphasisIsLiteral:
 # ---------------------------------------------------------------------------
 
 class TestValidateEvidenceOnRealBundle:
-    def test_verbatim_quote_from_real_text_passes(self, bundle_tables_dir):
-        b = load_bundle(bundle_tables_dir)
+    def test_verbatim_quote_from_real_text_passes(self, paper_tables_dir):
+        b = load_paper(paper_tables_dir)
         errors = validate_evidence(
             evidence=("<q>A high FDG score significantly predicted a lower "
                       "rate of flexural cracking</q>"),
-            paper_text=b.text, image_labels=set(b.figures),
+            paper_text=b.text, image_labels=set(b.figure_bytes),
             value="protective", field_path="study.finding",
         )
         assert errors == []
 
-    def test_fabricated_quote_is_rejected(self, bundle_tables_dir):
-        b = load_bundle(bundle_tables_dir)
+    def test_fabricated_quote_is_rejected(self, paper_tables_dir):
+        b = load_paper(paper_tables_dir)
         errors = validate_evidence(
             evidence="<q>the drug halved mortality in the placebo arm</q>",
-            paper_text=b.text, image_labels=set(b.figures),
+            paper_text=b.text, image_labels=set(b.figure_bytes),
             value="X", field_path="study.finding",
         )
         assert any(e["code"] == "quote_not_in_text" for e in errors)
 
     def test_real_figure_label_satisfies_image_evidence(self,
-                                                        bundle_tables_dir):
+                                                        paper_tables_dir):
         # The committed figure's stem ("figure_01") is the label the extractor
         # cites; an <img> reference to it resolves against the discovered set.
-        b = load_bundle(bundle_tables_dir)
+        b = load_paper(paper_tables_dir)
         errors = validate_evidence(
             evidence="<img>figure_01</img>",
-            paper_text=b.text, image_labels=set(b.figures),
+            paper_text=b.text, image_labels=set(b.figure_bytes),
             value="0.710", field_path="study.auc",
         )
         assert errors == []
 
-    def test_unknown_figure_label_is_rejected(self, bundle_tables_dir):
-        b = load_bundle(bundle_tables_dir)
+    def test_unknown_figure_label_is_rejected(self, paper_tables_dir):
+        b = load_paper(paper_tables_dir)
         errors = validate_evidence(
             evidence="<img>table_99</img>",
-            paper_text=b.text, image_labels=set(b.figures),
+            paper_text=b.text, image_labels=set(b.figure_bytes),
             value="X", field_path="study.finding",
         )
         assert any(e["code"] == "unknown_image_label" for e in errors)
@@ -369,9 +355,9 @@ class TestValidateEvidenceOnRealBundle:
 
 class TestPromptBuildingOverRealBundle:
     def test_initial_user_blocks_carry_real_text_and_figure(self,
-                                                            bundle_tables_dir):
-        b = load_bundle(bundle_tables_dir)
-        png_bytes = b.figures["figure_01"].read_bytes()
+                                                            paper_tables_dir):
+        b = load_paper(paper_tables_dir)
+        png_bytes = b.figure_bytes["figure_01"]
         blocks = build_initial_user_blocks(
             b.study_id, b.text, figures=[("figure_01", png_bytes)])
         # Header names the study; the full real paper text is carried verbatim.
@@ -387,8 +373,8 @@ class TestPromptBuildingOverRealBundle:
         assert blocks[-1]["cache_control"] == {"type": "ephemeral"}
 
     def test_the_rendered_message_size_and_label_order(self,
-                                                          bundle_unicode_dir, rendered_user_message):
-        b = load_bundle(bundle_unicode_dir)
+                                                          paper_unicode_dir, rendered_user_message):
+        b = load_paper(paper_unicode_dir)
         # Two labels, given in a deterministic order, appear in that order and
         # after the paper text. Real unicode in the text must not raise.
         text = rendered_user_message(
@@ -396,25 +382,25 @@ class TestPromptBuildingOverRealBundle:
         assert isinstance(text, str)
         assert len(text) > len(b.text)  # header + labels add to the raw text
         assert "−" in text  # the minus sign survived into the prompt
-        i1 = text.index("figure_01")
-        i2 = text.index("table_02")
+        i1 = text.index("[figure_01]")
+        i2 = text.index("[table_02]")
         assert text.index("--- END PAPER TEXT ---") < i1 < i2
 
     def test_build_system_message_over_the_real_config(self, config_dir,
-                                                       bundle_tables_dir):
+                                                       paper_tables_dir):
         # The system prompt renders the config's reference list without
         # crashing, and carries nothing of the paper: the exhibits this bundle
         # supplies are labelled where they arrive, in the user message.
         config = load_config_bundle(config_dir)
         template = load_template(config.template_path)
-        b = load_bundle(bundle_tables_dir)
+        b = load_paper(paper_tables_dir)
         txt = build_system_message(
             system_prompt_path=config.extractor_system_path,
             reference_lists=config.reference_lists,
         )
         assert isinstance(txt, str) and txt
         assert "WDS-9" in txt
-        for label in b.figures:
+        for label in b.figure_bytes:
             assert label not in txt
 
 
@@ -429,7 +415,7 @@ class TestCliDryRunOverRealBundle:
         monkeypatch.setattr(Orchestrator, "_adapter_for_role", _boom)
 
     def test_dry_run_tables_bundle_renders_instrument(self, tmp_path, config_dir,
-                                                      bundle_tables_dir,
+                                                      paper_tables_dir,
                                                       capsys, monkeypatch):
         self._no_client(monkeypatch)
         out_dir = tmp_path / "runs"
@@ -437,7 +423,7 @@ class TestCliDryRunOverRealBundle:
             cli.main([
                 "extract",
                 "--config", str(config_dir),
-                "--paper", str(bundle_tables_dir),
+                "--paper", str(paper_tables_dir),
                 "--out", str(out_dir),
                 "--dry-run",
             ])
@@ -462,7 +448,7 @@ class TestCliDryRunOverRealBundle:
         assert not (out_dir / "syn-flexural" / "sessions").exists()
 
     def test_dry_run_unicode_bundle_no_figures(self, tmp_path, config_dir,
-                                               bundle_unicode_dir, capsys,
+                                               paper_unicode_dir, capsys,
                                                monkeypatch):
         self._no_client(monkeypatch)
         out_dir = tmp_path / "runs"
@@ -470,7 +456,7 @@ class TestCliDryRunOverRealBundle:
             cli.main([
                 "extract",
                 "--config", str(config_dir),
-                "--paper", str(bundle_unicode_dir),
+                "--paper", str(paper_unicode_dir),
                 "--out", str(out_dir),
                 "--dry-run",
             ])

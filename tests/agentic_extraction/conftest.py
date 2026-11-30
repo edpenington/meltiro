@@ -100,7 +100,7 @@ def checker_trigger_orch(template, extraction_record, *,
     # a check carries. Its crops and transcriptions reach a check through the
     # four `image_*` maps above, so a stub carrying them here would stand for
     # nothing.
-    orch.bundle = SimpleNamespace(
+    orch.paper = SimpleNamespace(
         title="A synthetic study", doi=None, summary="Summary: ctx")
     orch.config = SimpleNamespace(partials_dir="/unused")
     orch.checker_config = SimpleNamespace(
@@ -109,6 +109,7 @@ def checker_trigger_orch(template, extraction_record, *,
     # not the quote-context window, so the rendered evidence block is the
     # quote alone.
     orch.paper_text = None
+    orch.quote_text = None
     # The checker's user template may carry `{include_if:review:...}`, so the
     # trigger renders it against the run's instrument, which is what owns the
     # structure toggles. These are the fields that instrument is built from.

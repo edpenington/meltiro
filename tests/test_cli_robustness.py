@@ -72,10 +72,10 @@ class TestABoundIsCheckedNotCoerced:
     ])
     @pytest.mark.parametrize("value", ["50", 2.5, True])
     def test_a_non_integer_bound_is_refused_naming_the_key(
-            self, key, value, tmp_path, config_dir, bundle_minimal_dir,
+            self, key, value, tmp_path, config_dir, paper_minimal_dir,
             capsys):
         config = _config_with(tmp_path, config_dir, **{key: value})
-        code = _extract(config, bundle_minimal_dir, tmp_path / "runs",
+        code = _extract(config, paper_minimal_dir, tmp_path / "runs",
                         "--dry-run")
         err = capsys.readouterr().err
         assert code == 1
@@ -83,20 +83,20 @@ class TestABoundIsCheckedNotCoerced:
         assert "must be an integer" in err
 
     def test_an_integer_bound_still_loads(
-            self, tmp_path, config_dir, bundle_minimal_dir):
+            self, tmp_path, config_dir, paper_minimal_dir):
         config = _config_with(tmp_path, config_dir, max_tool_calls=7)
-        assert _extract(config, bundle_minimal_dir, tmp_path / "runs",
+        assert _extract(config, paper_minimal_dir, tmp_path / "runs",
                         "--dry-run") == 0
 
     def test_a_non_integer_env_concurrency_names_the_variable(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # The value came from the shell, so the message must send the operator
         # to the shell rather than to pipeline.yaml. pipeline.yaml's own key
         # wins over the variable, so it is removed for this test.
         monkeypatch.setenv("CHECKER_CONCURRENCY", "lots")
         config = _config_with(tmp_path, config_dir, checker_concurrency=None)
-        code = _extract(config, bundle_minimal_dir, tmp_path / "runs",
+        code = _extract(config, paper_minimal_dir, tmp_path / "runs",
                         "--dry-run")
         err = capsys.readouterr().err
         assert code == 1
@@ -111,10 +111,10 @@ class TestABoundIsCheckedNotCoerced:
 class TestAnUnusableOutIsRefusedFirst:
 
     def test_out_pointing_at_a_file_is_refused(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         not_a_dir = tmp_path / "runs"
         not_a_dir.write_text("I am a file.\n", encoding="utf-8")
-        code = _extract(config_dir, bundle_minimal_dir, not_a_dir)
+        code = _extract(config_dir, paper_minimal_dir, not_a_dir)
         captured = capsys.readouterr()
         assert code == 1
         assert "--out" in captured.err
@@ -123,12 +123,12 @@ class TestAnUnusableOutIsRefusedFirst:
         assert "=== Study" not in captured.out
 
     def test_an_unwritable_out_is_refused(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         parent = tmp_path / "locked"
         parent.mkdir()
         parent.chmod(0o500)
         try:
-            code = _extract(config_dir, bundle_minimal_dir, parent / "runs")
+            code = _extract(config_dir, paper_minimal_dir, parent / "runs")
             captured = capsys.readouterr()
             assert code == 1
             assert "--out" in captured.err
@@ -137,10 +137,10 @@ class TestAnUnusableOutIsRefusedFirst:
             parent.chmod(0o700)
 
     def test_a_usable_out_is_created(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch):
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch):
         monkeypatch.setattr(Orchestrator, "run", lambda self: "complete")
         out = tmp_path / "deep" / "runs"
-        assert _extract(config_dir, bundle_minimal_dir, out) == 0
+        assert _extract(config_dir, paper_minimal_dir, out) == 0
         assert out.is_dir()
 
     def test_a_writable_root_passes_and_keeps_its_probe_to_itself(
@@ -235,12 +235,12 @@ class TestNothingIsAnnouncedAboveARefusal:
     happen, and send the operator looking for a session nobody created."""
 
     def test_a_refused_resume_prints_no_pricing(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
-            monkeypatch):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
+            monkeypatch, edit_article):
         # A real paused session, then a paper edit, so the refusal is the
         # paper gate rather than an argument mistake.
-        paper = tmp_path / "paper"
-        shutil.copytree(bundle_minimal_dir, paper)
+        paper = tmp_path / "paper" / paper_minimal_dir.name
+        shutil.copytree(paper_minimal_dir, paper)
         out = tmp_path / "runs"
         monkeypatch.setattr(Orchestrator, "run",
                             lambda self: self._pause("tool_cap_hit"))
@@ -248,9 +248,8 @@ class TestNothingIsAnnouncedAboveARefusal:
         session, = (out / "demo-001" / "sessions").iterdir()
         capsys.readouterr()
 
-        text = paper / "text.md"
-        text.write_text(text.read_text(encoding="utf-8") + "\nedited\n",
-                        encoding="utf-8")
+        edit_article(paper, "Retrospective cohort study using",
+                     "Prospective cohort study using")
         code = _run(["extract", "--config", str(config_dir),
                      "--paper", str(paper), "--resume", str(session)])
         captured = capsys.readouterr()
@@ -259,12 +258,12 @@ class TestNothingIsAnnouncedAboveARefusal:
         assert "Pricing," not in captured.out
 
     def test_a_started_run_does_print_both(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # The pair to the test above: when a run genuinely starts, the operator
         # still gets the banner and the report.
         monkeypatch.setattr(Orchestrator, "run", lambda self: "complete")
-        assert _extract(config_dir, bundle_minimal_dir, tmp_path / "runs") == 0
+        assert _extract(config_dir, paper_minimal_dir, tmp_path / "runs") == 0
         out = capsys.readouterr().out
         assert "=== Study demo-001 ===" in out
         assert "Pricing, extractor" in out
@@ -277,18 +276,18 @@ class TestNothingIsAnnouncedAboveARefusal:
 class TestADuplicatePaperIsSkipped:
 
     def test_the_same_study_twice_runs_once_and_says_so(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys,
+            self, tmp_path, config_dir, paper_minimal_dir, capsys,
             monkeypatch):
         # Two directories, one study id: the same paper, and running it twice
         # would bill it twice and leave two run-log rows nothing tells apart.
-        second = tmp_path / "copy"
-        shutil.copytree(bundle_minimal_dir, second)
+        second = tmp_path / "copy" / paper_minimal_dir.name
+        shutil.copytree(paper_minimal_dir, second)
         runs = []
         monkeypatch.setattr(Orchestrator, "run",
                             lambda self: runs.append(self.study_id)
                             or "complete")
         code = _run(["extract", "--config", str(config_dir),
-                     "--paper", str(bundle_minimal_dir),
+                     "--paper", str(paper_minimal_dir),
                      "--paper", str(second),
                      "--out", str(tmp_path / "runs")])
         out = capsys.readouterr().out
@@ -307,7 +306,7 @@ class TestADuplicatePaperIsSkipped:
 class TestASilentBundleStillRuns:
 
     def test_empty_prompt_files_load_and_the_run_is_still_briefed(
-            self, tmp_path, config_dir, bundle_minimal_dir, monkeypatch):
+            self, tmp_path, config_dir, paper_minimal_dir, monkeypatch):
         # A review may have nothing of its own to say to a role. The engine
         # composes that role's own prompt regardless, so the run starts and the
         # captured instrument shows the model was told what the tools do.
@@ -318,7 +317,7 @@ class TestASilentBundleStillRuns:
 
         monkeypatch.setattr(Orchestrator, "run", lambda self: "complete")
         out_dir = tmp_path / "runs"
-        assert _extract(config, bundle_minimal_dir, out_dir) == 0
+        assert _extract(config, paper_minimal_dir, out_dir) == 0
 
         session, = (out_dir / "demo-001" / "sessions").iterdir()
         system = (session / "diagnostics" / "instrument"
@@ -333,9 +332,9 @@ class TestASilentBundleStillRuns:
 class TestResumeNamesWhatItWants:
 
     def test_pointing_resume_at_the_wrong_directory_exits_2(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         code = _run(["extract", "--config", str(config_dir),
-                     "--paper", str(bundle_minimal_dir),
+                     "--paper", str(paper_minimal_dir),
                      "--resume", str(tmp_path)])
         err = capsys.readouterr().err
         # Exit 2 like every other guard on this path (wrong study, --out
@@ -354,9 +353,9 @@ class TestResumeNamesWhatItWants:
 class TestSettingsForADisabledStageAreNamed:
 
     def test_review_keys_under_no_final_review(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         config = _config_with(tmp_path, config_dir, final_review=False)
-        assert _extract(config, bundle_minimal_dir, tmp_path / "runs",
+        assert _extract(config, paper_minimal_dir, tmp_path / "runs",
                         "--dry-run") == 0
         err = capsys.readouterr().err
         assert "ignored-stage-settings" in err
@@ -364,9 +363,9 @@ class TestSettingsForADisabledStageAreNamed:
         assert "final reviewer" in err
 
     def test_checker_keys_under_a_zero_check_budget(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
         config = _config_with(tmp_path, config_dir, max_checks_per_field=0)
-        assert _extract(config, bundle_minimal_dir, tmp_path / "runs",
+        assert _extract(config, paper_minimal_dir, tmp_path / "runs",
                         "--dry-run") == 0
         err = capsys.readouterr().err
         assert "ignored-stage-settings" in err
@@ -374,7 +373,7 @@ class TestSettingsForADisabledStageAreNamed:
         assert "checker" in err
 
     def test_an_all_stages_on_run_says_nothing(
-            self, tmp_path, config_dir, bundle_minimal_dir, capsys):
-        assert _extract(config_dir, bundle_minimal_dir, tmp_path / "runs",
+            self, tmp_path, config_dir, paper_minimal_dir, capsys):
+        assert _extract(config_dir, paper_minimal_dir, tmp_path / "runs",
                         "--dry-run") == 0
         assert "ignored-stage-settings" not in capsys.readouterr().err

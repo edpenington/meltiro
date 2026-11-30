@@ -31,7 +31,7 @@ import pytest
 from direktoro import NormalisedResponse, NormalisedUsage
 from direktoro.prices import PRICES_VERSION, price_for
 from direktoro.registry import OPENROUTER_BASE_URL
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import RatesConfigError
@@ -64,7 +64,7 @@ _BLOCK = {"input_per_1m": 3.0, "output_per_1m": 15.0,
 def _orch(config_dir, bundle_dir, out_dir, *, rates, extractor=EXTRACTOR):
     """An extractor-only Orchestrator (checker and reviewer off)."""
     return Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=extractor,
         checker_config=CheckerConfig(max_tokens=1024, checker_model=CHECKER),
         review_model=None,
@@ -257,10 +257,10 @@ class TestACardFromThePriceTable:
 
 class TestPricedRun:
     def test_meta_and_run_log_carry_the_cost_and_its_rates(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         out = tmp_path / "runs"
         orch, meta, entry = _finished(
-            config_dir, bundle_minimal_dir, out, rates=RATES,
+            config_dir, paper_minimal_dir, out, rates=RATES,
             usage_response=_usage())
 
         expected = round(CARD.cost_of_call(
@@ -275,12 +275,12 @@ class TestPricedRun:
             assert record["usage_by_role"]["extractor"]["cost_usd"] == expected
 
     def test_the_recorded_cost_is_recomputable_from_the_record_alone(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The point of recording the card: a reader with nothing but this run's
         # JSON reproduces its cost, whatever the provider charges by then. Per
         # role, because that is the granularity the rates are stated at.
         out = tmp_path / "runs"
-        _, meta, _ = _finished(config_dir, bundle_minimal_dir, out,
+        _, meta, _ = _finished(config_dir, paper_minimal_dir, out,
                                rates=RATES, usage_response=_usage())
         block = meta["usage_by_role"]["extractor"]
         card = block["cost_rates"]
@@ -293,9 +293,9 @@ class TestPricedRun:
         assert meta["cost_usd"] == pytest.approx(recomputed, abs=1e-6)
 
     def test_the_card_is_on_disk_not_only_in_memory(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         out = tmp_path / "runs"
-        orch, _, _ = _finished(config_dir, bundle_minimal_dir, out,
+        orch, _, _ = _finished(config_dir, paper_minimal_dir, out,
                                rates=RATES, usage_response=_usage())
         on_disk = json.loads(
             (orch.session.session_dir / "diagnostics" / "run.json").read_text())
@@ -303,12 +303,12 @@ class TestPricedRun:
         assert on_disk["cost_usd"] > 0
 
     def test_only_the_enabled_roles_appear(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The checker and the reviewer are off, so they make no calls, have no
         # spend, and are recorded nowhere. A role listed with zeros would read
         # as one that ran and cost nothing.
         out = tmp_path / "runs"
-        _, meta, entry = _finished(config_dir, bundle_minimal_dir, out,
+        _, meta, entry = _finished(config_dir, paper_minimal_dir, out,
                                    rates=RATES, usage_response=_usage())
         for record in (meta, entry):
             assert set(record["usage_by_role"]) == {"extractor"}
@@ -321,10 +321,10 @@ class TestPricedRun:
 
 class TestUnpricedRun:
     def test_no_dollar_figure_anywhere_but_the_tokens_survive(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         out = tmp_path / "runs"
         orch, meta, entry = _finished(
-            config_dir, bundle_minimal_dir, out, rates={},
+            config_dir, paper_minimal_dir, out, rates={},
             usage_response=_usage())
 
         for record in (meta, entry):
@@ -346,12 +346,12 @@ class TestUnpricedRun:
         assert orch.recorded_cost() is None
 
     def test_the_key_is_present_and_null_rather_than_absent(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # A consumer must not have to tell "this run states no cost" apart
         # from "this record does not carry the key at all". Every key is always
         # written, so absence is never an available reading.
         out = tmp_path / "runs"
-        orch, _, entry = _finished(config_dir, bundle_minimal_dir, out,
+        orch, _, entry = _finished(config_dir, paper_minimal_dir, out,
                                    rates={}, usage_response=_usage())
         on_disk = json.loads(
             (orch.session.session_dir / "diagnostics" / "run.json").read_text())
@@ -375,7 +375,7 @@ class TestMixedPricingAcrossRoles:
         meters in one run.
         """
         orch = Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+            load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
             extractor_model=EXTRACTOR,
             checker_config=CheckerConfig(
                 max_tokens=1024, checker_model=CHECKER),
@@ -402,12 +402,12 @@ class TestMixedPricingAcrossRoles:
         orch._checkpoint_usage_to_meta()
 
     def test_operator_and_table_cards_coexist_in_one_run(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The bundle prices the extractor by hand and leaves the checker to the
         # table. Both figures stand, each beside the card and the provenance
         # that produced it.
         table_card = Rates.from_table(price_for(CHECKER), PRICES_VERSION)
-        orch = self._mixed(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = self._mixed(config_dir, paper_minimal_dir, tmp_path / "runs",
                            {"extractor": CARD, "checker": table_card})
         self._fold_checker(orch, 0.002)
         by_role = orch.session.meta["usage_by_role"]
@@ -420,11 +420,11 @@ class TestMixedPricingAcrossRoles:
             by_role["extractor"]["cost_usd"] + 0.002)
 
     def test_one_unpriced_role_withholds_the_total_and_keeps_the_others(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The extractor has no card, so it states no figure and the run states
         # no total. The checker's own figure is unaffected: it was priced, and
         # withholding it would hide a fact the record actually holds.
-        orch = self._mixed(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = self._mixed(config_dir, paper_minimal_dir, tmp_path / "runs",
                            {"checker": CARD})
         self._fold_checker(orch, 0.002)
         meta = orch.session.meta
@@ -442,13 +442,13 @@ class TestMixedPricingAcrossRoles:
 
 class TestReportedChargeStandsAlone:
     def test_a_routed_run_records_its_charge_with_no_card(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The charge is a fact the gateway states, not a figure anybody
         # computed, so it is recorded whether or not rates exist and it carries
         # no card behind it. That is the one cost in these artefacts with no
         # rates beside it, and it is the one that needs none.
         from meltiro.run_entry import build_entry
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                      rates={}, extractor=ROUTED_EXTRACTOR)
         orch.prepare_new_session()
         orch._accumulate_usage(_routed_response(0.0123), ROUTED_EXTRACTOR,
@@ -465,11 +465,11 @@ class TestReportedChargeStandsAlone:
             assert block["cost_rates"] is None
 
     def test_a_missing_charge_is_still_a_loud_fault(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # Dropping the run's total to None would be a quieter failure than the
         # one this refusal exists to prevent, so an unpriced run does not soften
         # it: a routed call with no reported cost still raises.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                      rates={}, extractor=ROUTED_EXTRACTOR)
         orch.prepare_new_session()
         with pytest.raises(RuntimeError, match="no reported cost"):
@@ -492,7 +492,7 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         """A checker-enabled run on a routed checker, session created, nothing
         called yet."""
         orch = Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+            load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
             extractor_model=EXTRACTOR,
             checker_config=CheckerConfig(max_tokens=4096,
                                          checker_model=ROUTED_EXTRACTOR),
@@ -526,9 +526,9 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         return orch
 
     def test_the_run_states_its_figure_and_what_it_does_not_cover(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         orch = self._checked(
-            config_dir, bundle_minimal_dir, tmp_path / "runs", monkeypatch,
+            config_dir, paper_minimal_dir, tmp_path / "runs", monkeypatch,
             {"verdict": "ok", "input_tokens": 5, "output_tokens": 1,
              "cache_creation_tokens": 0, "cache_read_tokens": 0,
              "cost_usd": 0.004, "cost_incomplete": True,
@@ -555,11 +555,11 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         assert entry["unreceipted_calls"] == 2
 
     def test_a_fully_receipted_run_carries_no_coverage_flag(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # The flag has to mean something where it appears, so the ordinary run
         # records nothing at all rather than a false.
         orch = self._checked(
-            config_dir, bundle_minimal_dir, tmp_path / "runs", monkeypatch,
+            config_dir, paper_minimal_dir, tmp_path / "runs", monkeypatch,
             {"verdict": "ok", "input_tokens": 5, "output_tokens": 1,
              "cache_creation_tokens": 0, "cache_read_tokens": 0,
              "cost_usd": 0.004})
@@ -568,14 +568,14 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         assert "unreceipted_calls" not in orch.session.meta
 
     def test_a_failed_check_that_could_not_be_priced_withholds_the_total(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # A check that failed on a model nothing prices reports its tokens and
         # a null, exactly as a successful one on that model would, and the run
         # withholds its total on the same terms. A 0.0 there would have the
         # failed field assert its calls were free and let the run state a
         # figure that leaves them out.
         orch = self._checked(
-            config_dir, bundle_minimal_dir, tmp_path / "runs", monkeypatch,
+            config_dir, paper_minimal_dir, tmp_path / "runs", monkeypatch,
             {"verdict": "challenge", "error_origin": True,
              "input_tokens": 100, "output_tokens": 20,
              "cache_creation_tokens": 0, "cache_read_tokens": 0,
@@ -585,12 +585,12 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         assert orch.session.meta["input_tokens"] == 100
 
     def test_the_gap_survives_a_resume(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # The reseeded sum still leaves out what the earlier segment could not
         # price, so the coverage carries with the money it qualifies.
         out = tmp_path / "runs"
         first = self._checked(
-            config_dir, bundle_minimal_dir, out, monkeypatch,
+            config_dir, paper_minimal_dir, out, monkeypatch,
             {"verdict": "ok", "input_tokens": 5, "output_tokens": 1,
              "cache_creation_tokens": 0, "cache_read_tokens": 0,
              "cost_usd": 0.004, "cost_incomplete": True,
@@ -599,7 +599,7 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         first._pause("tool_cap_hit")
 
         second = Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_minimal_dir),
+            load_config_bundle(config_dir), load_paper(paper_minimal_dir),
             out, extractor_model=EXTRACTOR,
             checker_config=CheckerConfig(max_tokens=4096,
                                          checker_model=ROUTED_EXTRACTOR),
@@ -614,14 +614,14 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         assert second._usage_by_role["checker"]["unreceipted"] == 1
 
     def test_the_role_that_lost_the_receipt_states_the_gap_too(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # The run's total is the sum of the per-role figures, so a consumer
         # asking what the checker cost reads the block and not the total. A
         # floor arriving there bare is a floor with the qualifier stripped,
         # and adding the blocks up rebuilds the run's total as if it were
         # whole.
         orch = self._checked(
-            config_dir, bundle_minimal_dir, tmp_path / "runs", monkeypatch,
+            config_dir, paper_minimal_dir, tmp_path / "runs", monkeypatch,
             {"verdict": "ok", "input_tokens": 5, "output_tokens": 1,
              "cache_creation_tokens": 0, "cache_read_tokens": 0,
              "cost_usd": 0.004, "cost_incomplete": True,
@@ -642,12 +642,12 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
         assert entry["usage_by_role"]["checker"]["unreceipted_calls"] == 2
 
     def test_a_verdicts_coverage_reaches_the_result_the_session_records(
-            self, config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+            self, config_dir, paper_minimal_dir, tmp_path, monkeypatch):
         # `_checker_verdicts` on the tool-call result is the only durable
         # record of what one check cost, and the transcript renders each
         # verdict's figure from it. Dropped here, a check's own floor would be
         # rendered as what that check cost.
-        orch = self._prepared(config_dir, bundle_minimal_dir,
+        orch = self._prepared(config_dir, paper_minimal_dir,
                               tmp_path / "runs")
         monkeypatch.setattr(orch, "_build_checker_calls",
                             lambda paths: ([{"field_path": "study.title"}],
@@ -678,11 +678,11 @@ class TestAnUnreadableChargeReachesTheRunsTotal:
 
 class TestAPartialTotalIsNeverStated:
     def test_one_uncosted_call_withholds_the_whole_total(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # A routed call's charge is real and a direct call with no card cannot
         # be costed. Summing only the first would produce a number that reads as
         # what the run cost while covering a fraction of it.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs",
                      rates={})
         orch.prepare_new_session()
         orch._accumulate_usage(_routed_response(0.0123), ROUTED_EXTRACTOR,
@@ -692,20 +692,20 @@ class TestAPartialTotalIsNeverStated:
         assert orch.recorded_cost() is None
 
     def test_adding_rates_at_resume_cannot_price_the_earlier_segment(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # Rates typed after the fact do not reach calls already made, so a run
         # that spent part of itself unpriced keeps stating no total. The card
         # recorded is this segment's, which is what checks the figures this
         # segment does produce.
         out = tmp_path / "runs"
-        first = _orch(config_dir, bundle_minimal_dir, out, rates={})
+        first = _orch(config_dir, paper_minimal_dir, out, rates={})
         first.prepare_new_session()
         session_dir = first.session.session_dir
         first._accumulate_usage(_usage(), EXTRACTOR, "extractor")
         first._pause("tool_cap_hit")
         assert first.session.meta["cost_usd"] is None
 
-        second = _orch(config_dir, bundle_minimal_dir, out, rates=RATES)
+        second = _orch(config_dir, paper_minimal_dir, out, rates=RATES)
         second.resume_session(session_dir)
         second._accumulate_usage(_usage(), EXTRACTOR, "extractor")
         assert second.recorded_cost() is None
@@ -717,11 +717,11 @@ class TestAPartialTotalIsNeverStated:
         assert meta["usage_by_role"]["extractor"]["cost_usd"] is None
 
     def test_usage_by_role_round_trips_through_checkpoint_and_reseed(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The per-role meters are reseeded from meta on resume, so the finished
         # record covers the whole run per role and not only the last segment.
         out = tmp_path / "runs"
-        first = _orch(config_dir, bundle_minimal_dir, out, rates=RATES)
+        first = _orch(config_dir, paper_minimal_dir, out, rates=RATES)
         first.prepare_new_session()
         session_dir = first.session.session_dir
         first._accumulate_usage(_usage(inp=1000, out=400, cache_create=200,
@@ -729,7 +729,7 @@ class TestAPartialTotalIsNeverStated:
         first._pause("tool_cap_hit")
         seg1 = first.session.meta["usage_by_role"]["extractor"]["cost_usd"]
 
-        second = _orch(config_dir, bundle_minimal_dir, out, rates=RATES)
+        second = _orch(config_dir, paper_minimal_dir, out, rates=RATES)
         second.resume_session(session_dir)
         assert second._usage_by_role["extractor"]["input_tokens"] == 1000
         assert second._usage_by_role["extractor"]["cache_write_tokens"] == 200
@@ -751,10 +751,10 @@ class TestAPartialTotalIsNeverStated:
 
 class TestDerivedViews:
     def test_the_cli_summary_says_not_priced(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         from meltiro import cli
         out = tmp_path / "runs"
-        orch, _, _ = _finished(config_dir, bundle_minimal_dir, out,
+        orch, _, _ = _finished(config_dir, paper_minimal_dir, out,
                                rates={}, usage_response=_usage())
         cli._print_run_summary(orch, "complete")
         printed = capsys.readouterr().out
@@ -762,18 +762,18 @@ class TestDerivedViews:
         assert "$0.0000" not in printed
 
     def test_the_cli_summary_prints_a_priced_total(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         from meltiro import cli
         out = tmp_path / "runs"
-        orch, meta, _ = _finished(config_dir, bundle_minimal_dir, out,
+        orch, meta, _ = _finished(config_dir, paper_minimal_dir, out,
                                   rates=RATES, usage_response=_usage())
         cli._print_run_summary(orch, "complete")
         assert f"${meta['cost_usd']:.4f}" in capsys.readouterr().out
 
     def test_the_transcript_states_the_card_each_role_was_priced_at(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         out = tmp_path / "runs"
-        orch, _, _ = _finished(config_dir, bundle_minimal_dir, out,
+        orch, _, _ = _finished(config_dir, paper_minimal_dir, out,
                                rates=RATES, usage_response=_usage())
         text = (orch.session.session_dir / "diagnostics"
                 / "transcript.md").read_text()
@@ -784,10 +784,10 @@ class TestDerivedViews:
         assert "| operator |" in text
 
     def test_the_transcript_names_the_table_reading_behind_a_table_card(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         card = Rates.from_table(price_for(EXTRACTOR), PRICES_VERSION)
         out = tmp_path / "runs"
-        orch, _, _ = _finished(config_dir, bundle_minimal_dir, out,
+        orch, _, _ = _finished(config_dir, paper_minimal_dir, out,
                                rates={"extractor": card},
                                usage_response=_usage())
         text = (orch.session.session_dir / "diagnostics"
@@ -795,11 +795,11 @@ class TestDerivedViews:
         assert f"| table | {card.as_of} |" in text
 
     def test_the_transcript_says_a_routed_role_is_priced_per_call(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # A routed role is fully priced with no card, so the document must not
         # file it beside the roles nothing priced.
         out = tmp_path / "runs"
-        orch = _orch(config_dir, bundle_minimal_dir, out, rates={},
+        orch = _orch(config_dir, paper_minimal_dir, out, rates={},
                      extractor=ROUTED_EXTRACTOR)
         orch.prepare_new_session()
         orch._accumulate_usage(_routed_response(0.0123), ROUTED_EXTRACTOR,
@@ -818,13 +818,13 @@ class TestDerivedViews:
         assert "| extractor | $0.012300 |" in text
 
     def test_the_transcript_tells_a_role_that_never_ran_from_an_unpriced_one(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # A run that pauses before the reviewer's turn leaves that role with no
         # calls and no figure. Rendering it as unpriced would blame the pricing
         # for a silence the pause caused.
         out = tmp_path / "runs"
         orch = Orchestrator(
-            load_config_bundle(config_dir), load_bundle(bundle_minimal_dir),
+            load_config_bundle(config_dir), load_paper(paper_minimal_dir),
             out, extractor_model=EXTRACTOR,
             checker_config=CheckerConfig(
                 max_tokens=1024, checker_model=CHECKER),
@@ -842,9 +842,9 @@ class TestDerivedViews:
         assert "*(no calls)* | *(no calls)*" in text
 
     def test_the_transcript_says_not_priced_and_shows_no_zero_dollars(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         out = tmp_path / "runs"
-        orch, _, _ = _finished(config_dir, bundle_minimal_dir, out,
+        orch, _, _ = _finished(config_dir, paper_minimal_dir, out,
                                rates={}, usage_response=_usage())
         text = (orch.session.session_dir / "diagnostics"
                 / "transcript.md").read_text()

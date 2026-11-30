@@ -1,31 +1,15 @@
 """The lines this engine writes around a paper, and how to spot a forgery.
 
-A message is one flat sequence of text. The paper's prose, a supplement's
-prose, an exhibit's caption and its content as text all arrive inside it, and
-what tells a role where one ends and the next begins is a line this engine
-writes: `--- PAPER TEXT ---`, `--- SUPPLEMENT supplement_a: … ---`, and the
-closing lines that match them. A role has nothing else to go on. There is no
-structure under the text that says which document a passage came from — the
-line IS the structure.
+A message is one flat sequence of text. The article, each supplement and the
+lines introducing each picture arrive inside it, and what tells a role where
+one ends and the next begins is a line this engine writes: `--- PAPER TEXT
+---`, `--- SUPPLEMENT sup1: … ---`, and the closing lines that match them.
+A paper whose own text spells one of those lines could move a boundary, so
+the loader refuses it (`paper.consumer_problems`).
 
-So a bundle whose own text contains one of those lines can move the boundary.
-A supplement titled with a newline and a closing line puts its prose and its
-crops outside every section, where they read as the article's; a transcription
-whose cell carries `--- END PAPER TEXT ---` ends the paper early. Neither is
-exotic: a title and a caption are free text in the declaration, and a
-transcription is a model's reading of a page. alteksto validates that a
-transcription is a table and that a title is a string — CHECKED against the
-installed release's `alteksto/bundle.py` (`_TABLE_ELEMENTS`, and the manifest
-field contract `_MANIFEST_FIELDS`) — which is its business; what a string may
-not spell is this consumer's business, because the vocabulary being forged is
-this consumer's own.
-
-This module is the one place that vocabulary is written down, so the check and
-the messages cannot disagree about what a delimiter is, and one place where
-"a line" is decided: `str.splitlines()` is what splits a message into lines,
-so it is what every rule here is expressed in terms of. It imports the
-standard library only, so the loader can refuse a bundle without pulling in
-the prompt stack.
+This module is the one place that vocabulary is written down, and the one
+place "a line" is decided: what `str.splitlines()` makes one. It imports the
+standard library only.
 """
 
 import re
@@ -55,29 +39,17 @@ FIXED_LINES = (
     REVIEW_OUTPUT_CLOSE,
 )
 
-# The two lines that carry a name are matched by shape rather than by string,
-# and the shape is written in the BARE form every rule here is matched on (see
-# `_bare`): no spacing, no invisible characters, one letter case. So neither
-# pattern spells `\s` — the spacing is already gone by the time they run.
-#
-# The name in both is the supplement's, which alteksto holds to
-# `^[A-Za-z0-9._-]+$` (`_LABEL_PATTERN` in its `bundle.py`, checked against the
-# installed 0.3.0). These shapes DEPEND on that rule rather than merely
-# observe it: it is what lets a pattern read `--- SUPPLEMENT a: T ---` as the
-# line that opens a section and a heading like `--- SUPPLEMENTARY MATERIAL ---`
-# as prose, so a change to the characters a name may hold belongs with a
-# change here.
+# The two lines that carry a supplement's name, matched by shape in the
+# bare form (see `_bare`). The name is `supN` (see `paper.Supplement`).
 SUPPLEMENT_SECTION = re.compile(
     r"^---(?:supplement[a-z0-9._-]+:.*|endsupplement[a-z0-9._-]+)---$")
 
-# What a written report puts where a crop's bytes are (see
-# `image_placeholder`). Not sent to a model — a role receives the image
-# itself — but a transcription that spells this line makes the report name a
-# crop the message never attached, and the report is read as the record of
-# what was sent. Bare form again, and it names the label and the `.png` the
-# placeholder is built from, so `(image: see Fig 3)` is a sentence rather than
-# a placeholder.
-IMAGE_PLACEHOLDER = re.compile(r"^\(image:[a-z0-9._-]+\.png\)$")
+# What a text view of a message puts where a picture's bytes are (see
+# `image_placeholder`). Not sent to a model, but a paper that spells it for
+# one of its own pictures would make a recorded prompt name a picture where
+# none was attached. Matched with spacing and case free, and only for a name
+# the paper's pictures carry, so a credit line `(Image: Shutterstock)` is text.
+IMAGE_PLACEHOLDER = re.compile(r"^\(\s*image:\s*([^\s()]+)\s*\)$", re.I)
 
 # The line breaks `str.splitlines()` makes that `json.dumps` writes through as
 # themselves; every other separator it splits on is a C0 control, which the
@@ -90,7 +62,17 @@ LINE_SEPARATORS_UNESCAPED = ("\u0085", "\u2028", "\u2029")
 
 def image_placeholder(label):
     """The line a text view of a message writes where `label`'s bytes are."""
-    return f"(image: {label}.png)"
+    return f"(image: {label})"
+
+
+def supplement_open(name, title):
+    """The line that opens one supplement's section of a message."""
+    return f"--- SUPPLEMENT {name}: {title} ---"
+
+
+def supplement_close(name):
+    """The line that closes it, naming the same supplement."""
+    return f"--- END SUPPLEMENT {name} ---"
 
 
 def escape_line_separators(text):
@@ -105,6 +87,11 @@ def escape_line_separators(text):
     for separator in LINE_SEPARATORS_UNESCAPED:
         text = text.replace(separator, f"\\u{ord(separator):04x}")
     return text
+
+
+def _printed(line):
+    """`line` without the characters that print nothing."""
+    return "".join(ch for ch in line if unicodedata.category(ch) != "Cf")
 
 
 def _bare(line):
@@ -124,8 +111,7 @@ def _bare(line):
     by naming what that delimiter names, in its order, with nothing else on
     the line.
     """
-    printed = "".join(ch for ch in line if unicodedata.category(ch) != "Cf")
-    return "".join(printed.split()).casefold()
+    return "".join(_printed(line).split()).casefold()
 
 
 _BARE_FIXED = frozenset(_bare(line) for line in FIXED_LINES)
@@ -150,7 +136,15 @@ def interpolates_text(text):
     return not text or text.splitlines() == [text]
 
 
-def forged_lines(text):
+def _names_a_picture(line, picture_names):
+    match = IMAGE_PLACEHOLDER.match(_printed(line))
+    if not match:
+        return False
+    wanted = match.group(1).casefold()
+    return any(str(name).casefold() == wanted for name in picture_names)
+
+
+def forged_lines(text, picture_names=()):
     """Every line of `text` that spells one of this engine's own framing
     lines, in the order they appear.
 
@@ -161,7 +155,8 @@ def forged_lines(text):
     changes what a role reads as a boundary; it is REPORTED as the source
     spells it, minus its surrounding whitespace, so an operator can find it. A
     line of bare dashes is NOT a forgery: a thematic break is ordinary
-    markdown and every delimiter here names what it delimits.
+    markdown and every delimiter here names what it delimits. An image
+    placeholder is a forgery only for a name in `picture_names`.
     """
     if not text:
         return []
@@ -173,6 +168,6 @@ def forged_lines(text):
         bare = _bare(stripped)
         if (bare in _BARE_FIXED
                 or SUPPLEMENT_SECTION.match(bare)
-                or IMAGE_PLACEHOLDER.match(bare)):
+                or _names_a_picture(stripped, picture_names)):
             forged.append(stripped)
     return forged

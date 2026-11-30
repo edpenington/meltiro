@@ -37,7 +37,7 @@ from types import SimpleNamespace
 import pytest
 
 from meltiro import prompt_builder
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.extraction_record import ROLE_EXTRACTOR
@@ -123,7 +123,7 @@ class _ScriptedAdapter:
 def _orch(config_dir, bundle_dir, out_dir, *, max_checks_per_field=2,
           max_review_tool_calls=30):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model=EXTRACTOR,
@@ -178,7 +178,7 @@ def _a_record_id(orch):
 # ---------------------------------------------------------------------------
 
 def test_reviewer_views_then_edits_then_completes(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The whole point: the reviewer inspects, SEES the result, then acts.
 
     Three turns must all happen, the edit must land on disk, and the run must
@@ -186,7 +186,7 @@ def test_reviewer_views_then_edits_then_completes(
     """
     out = tmp_path / "runs"
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_text("Let me look at what was extracted first."),
                   _tool_use("t1", "view_summary", {})),
@@ -246,7 +246,7 @@ def test_reviewer_views_then_edits_then_completes(
 # ---------------------------------------------------------------------------
 
 def test_reviewer_that_only_views_finalises_clean(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """A reviewer that only READ the extraction output changed nothing, and
     the run finalises complete without its reads being booked as edits.
 
@@ -254,7 +254,7 @@ def test_reviewer_that_only_views_finalises_clean(
     """
     out = tmp_path / "runs"
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_tool_use("t1", "view_summary", {})),
             _resp(_tool_use("t2", "view_study_fields", {})),
@@ -279,12 +279,12 @@ def test_reviewer_that_only_views_finalises_clean(
 # ---------------------------------------------------------------------------
 
 def test_reviewer_that_never_stops_hits_the_bound_and_says_so(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out = tmp_path / "runs"
     # A reviewer that inspects forever and never concludes. The scripted
     # adapter repeats its last response, so only the bound can stop this.
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [_resp(_tool_use("t", "view_summary", {}))],
         max_review_tool_calls=4)
 
@@ -311,12 +311,12 @@ def test_reviewer_that_never_stops_hits_the_bound_and_says_so(
 
 
 def test_review_calls_do_not_consume_the_extractor_budget(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The reviewer's calls are counted per review conversation, not against
     `meta.tool_call_count`, which is the extractor's count and provenance."""
     out = tmp_path / "runs"
     orch, _ = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_tool_use("t1", "view_summary", {})),
             _resp(_mark_complete("t2", "ok")),
@@ -335,7 +335,7 @@ def test_review_calls_do_not_consume_the_extractor_budget(
 # ---------------------------------------------------------------------------
 
 def test_review_budget_is_not_model_visible(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The cap rides in no fingerprint, so the reviewer must not be able to
     read a cap-derived number: it would be reasoning from a value that leaves
     no provenance trace. It survives as UI-only telemetry only."""
@@ -343,7 +343,7 @@ def test_review_budget_is_not_model_visible(
     # A distinctive bound, unlikely to occur by chance in a tool result.
     cap = 17
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_tool_use("t1", "view_summary", {})),
             _resp(_mark_complete("t2", "ok")),
@@ -382,13 +382,13 @@ def test_review_budget_is_not_model_visible(
 # ---------------------------------------------------------------------------
 
 def test_every_review_turn_logs_an_assistant_message(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """Every model turn that dispatches tools records its verbatim ordered
     content. For the reviewer this is also what puts its reasoning in the
     transcript at all, rather than only in the raw API log."""
     out = tmp_path / "runs"
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_text("Checking record 1."),
                   _tool_use("t1", "view_summary", {})),
@@ -411,14 +411,14 @@ def test_every_review_turn_logs_an_assistant_message(
 
 
 def test_review_turns_never_replay_into_the_extractor_conversation(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The review conversation is fresh-context and is not `self.messages`.
     Its turn traffic carries `stage: "review"` so a resume (after a crash
     mid-review, the one path that can reach it) rebuilds only the extractor's
     turns and never splices reviewer turns into them."""
     out = tmp_path / "runs"
     orch, _ = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_text("Inspecting."), _tool_use("t1", "view_summary", {})),
             _resp(_mark_complete("t2", "ok")),
@@ -438,7 +438,7 @@ def test_review_turns_never_replay_into_the_extractor_conversation(
 # ---------------------------------------------------------------------------
 
 def test_reviewer_abandon_finalises_failed_validation(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """A reviewer's `abandon_extraction` is honoured, mirroring the extractor's
     surrender path: the run finalises `failed_validation`, not `complete`. The
     flag means the same thing from either stage (this model, with tool access
@@ -448,7 +448,7 @@ def test_reviewer_abandon_finalises_failed_validation(
     reason = ("the paper reports no relationship between a gauge and any "
               "lifecycle outcome; every extracted record is spurious")
     orch, _ = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [_resp(_text("This extraction cannot be salvaged."),
                _tool_use("t1", "abandon_extraction", {"reason": reason}))])
 
@@ -477,12 +477,12 @@ def test_reviewer_abandon_finalises_failed_validation(
 
 
 def test_reviewer_abandon_wins_over_mark_complete_in_the_same_batch(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # Mirrors the extractor loop's precedence: a surrender in the batch beats a
     # mark_complete alongside it.
     out = tmp_path / "runs"
     orch, _ = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [_resp(_tool_use("t1", "abandon_extraction", {"reason": "unreadable"}),
                _mark_complete("t2", "fine"))])
 
@@ -491,13 +491,13 @@ def test_reviewer_abandon_wins_over_mark_complete_in_the_same_batch(
 
 
 def test_reviewer_abandon_without_a_reason_does_not_end_the_run(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The dispatcher requires a reason, so a reason-less surrender fails
     validation, does not latch, and the loop simply continues: an accidental
     surrender cannot kill a run."""
     out = tmp_path / "runs"
     orch, _ = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_tool_use("t1", "abandon_extraction", {"reason": "  "})),
             _resp(_mark_complete("t2", "ok")),
@@ -515,7 +515,7 @@ def test_reviewer_abandon_without_a_reason_does_not_end_the_run(
 # ---------------------------------------------------------------------------
 
 def test_spend_accrues_across_multiple_review_turns(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """Every review turn's usage is accumulated and checkpointed to meta as it
     accrues, so a crash mid-review cannot lose the cost."""
     out = tmp_path / "runs"
@@ -523,7 +523,7 @@ def test_spend_accrues_across_multiple_review_turns(
                             cache_read_input_tokens=200,
                             cache_creation_input_tokens=100)
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_tool_use("t1", "view_summary", {}), usage=usage),
             _resp(_tool_use("t2", "view_study_fields", {}), usage=usage),
@@ -549,14 +549,14 @@ def test_spend_accrues_across_multiple_review_turns(
 
 
 def test_spend_is_checkpointed_to_meta_before_the_run_finalises(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """A crash mid-review must not lose the cost already incurred: meta is
     written as the spend accrues, not only at finalisation."""
     out = tmp_path / "runs"
     usage = NormalisedUsage(input_tokens=1000, output_tokens=500)
     seen = {}
     orch, _ = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_tool_use("t1", "view_summary", {}), usage=usage),
             _resp(_mark_complete("t2", "ok"), usage=usage),
@@ -587,13 +587,13 @@ def test_spend_is_checkpointed_to_meta_before_the_run_finalises(
 # ---------------------------------------------------------------------------
 
 def test_text_only_reviewer_is_reprompted_and_can_recover(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """A reviewer that narrates its conclusion without calling mark_complete is
     a real failure mode. Asking once is far cheaper than discarding the review,
     so it gets the extractor's re-prompt treatment."""
     out = tmp_path / "runs"
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_text("The extraction looks correct to me.")),
             _resp(_mark_complete("t1", "verified")),
@@ -620,13 +620,13 @@ def test_text_only_reviewer_is_reprompted_and_can_recover(
 
 
 def test_forcing_reviewer_reprompt_is_not_an_auto_degrade_retry(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """A forcing reviewer (the default Claude REVIEWER) that narrates before
     calling mark_complete is still re-prompted (the general guard), but that is
     NOT an auto-degrade retry and is never counted in meta."""
     out = tmp_path / "runs"
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_text("The extraction looks correct to me.")),
             _resp(_mark_complete("t1", "verified")),
@@ -640,7 +640,7 @@ def test_forcing_reviewer_reprompt_is_not_an_auto_degrade_retry(
 
 
 def test_non_forcing_reviewer_reprompt_records_auto_degrade_retry(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     """When the reviewer's model cannot force a tool (a routed GLM endpoint,
     simulated here so the priced-Claude cost path is untouched), a tool-free
     re-prompt is recorded as one auto-degrade retry for the review stage."""
@@ -648,7 +648,7 @@ def test_non_forcing_reviewer_reprompt_records_auto_degrade_retry(
     monkeypatch.setattr(
         "meltiro.orchestrator.supports_forced_tool_choice", lambda m: False)
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [
             _resp(_text("The extraction looks correct to me.")),
             _resp(_mark_complete("t1", "verified")),
@@ -660,13 +660,13 @@ def test_non_forcing_reviewer_reprompt_records_auto_degrade_retry(
 
 
 def test_text_only_reviewer_spiral_is_bounded(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """A reviewer that never calls a tool dispatches nothing, so the tool-call
     bound alone would never advance. The text-only bound is what makes
     termination total."""
     out = tmp_path / "runs"
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [_resp(_text("I am thinking about it."))])
 
     status = orch.run()
@@ -680,11 +680,11 @@ def test_text_only_reviewer_spiral_is_bounded(
 
 
 def test_empty_review_completion_is_an_infrastructure_error(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # Neither text nor a tool call is an empty completion: an infrastructure
     # failure, not a judgement about the extraction.
     out = tmp_path / "runs"
-    orch, _ = _prepared(config_dir, bundle_minimal_dir, out, [_resp()])
+    orch, _ = _prepared(config_dir, paper_minimal_dir, out, [_resp()])
 
     assert orch.run() == "error"
     assert len(_events(orch, "final_review_no_response")) == 1
@@ -695,13 +695,13 @@ def test_empty_review_completion_is_an_infrastructure_error(
 # ---------------------------------------------------------------------------
 
 def test_reviewer_wedged_on_an_identical_failure_stalls(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The extractor's repeated-failure guard, shared: a reviewer wedged
     re-submitting the SAME rejected call stops well before the bound, so we
     stop paying for a call that keeps failing identically."""
     out = tmp_path / "runs"
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, out,
+        config_dir, paper_minimal_dir, out,
         [_resp(_tool_use("t", "update_study",
                          {"study": {"not_a_real_field": {"value": "x",
                                                          "evidence": None}}}))],
@@ -728,16 +728,16 @@ def test_reviewer_wedged_on_an_identical_failure_stalls(
 # ---------------------------------------------------------------------------
 
 def test_changing_the_review_bound_moves_no_fingerprint(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """`max_review_tool_calls` is an operational budget, exactly like the
     extractor's cap: it is not in the prompt, the tools, or the decoding params,
     so two runs that differ only in it ask the reviewer the identical question
     with the identical instrument and must share every fingerprint. Folding it
     into review_fp would report a methodology change where none happened."""
-    a = _orch(config_dir, bundle_minimal_dir, tmp_path / "a",
+    a = _orch(config_dir, paper_minimal_dir, tmp_path / "a",
               max_review_tool_calls=10)
     a.prepare_new_session()
-    b = _orch(config_dir, bundle_minimal_dir, tmp_path / "b",
+    b = _orch(config_dir, paper_minimal_dir, tmp_path / "b",
               max_review_tool_calls=99)
     b.prepare_new_session()
 
@@ -748,16 +748,16 @@ def test_changing_the_review_bound_moves_no_fingerprint(
 
 
 def test_meta_records_the_review_bound_per_segment(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """The provenance home of a budget that rides in no fingerprint: meta.caps,
     per segment, plus a `resumed` event when a segment changes it."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, max_review_tool_calls=12)
+    orch = _orch(config_dir, paper_minimal_dir, out, max_review_tool_calls=12)
     orch.prepare_new_session()
     assert orch.session.meta["caps"]["max_review_tool_calls"] == 12
     session_dir = orch.session.session_dir
 
-    orch2 = _orch(config_dir, bundle_minimal_dir, out, max_review_tool_calls=25)
+    orch2 = _orch(config_dir, paper_minimal_dir, out, max_review_tool_calls=25)
     orch2.resume_session(session_dir)
     assert orch2.session.meta["caps"]["max_review_tool_calls"] == 25
     resumed = [e for e in orch2.session.read_events()
@@ -776,12 +776,12 @@ def test_meta_records_the_review_bound_per_segment(
 # these read what the adapter was handed, which is what the model sees.
 
 def test_the_reviewer_is_sent_its_own_tool_catalogue(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # `record_initial_check` is the extractor's opening call and is recorded
     # once. Handing it to the reviewer would offer it a door onto the
     # extractor's account of its own run.
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         [_resp(_mark_complete("t1", "checked"))])
     orch.run()
 
@@ -803,12 +803,12 @@ def test_the_reviewer_is_sent_its_own_tool_catalogue(
 
 
 def test_the_reviewer_is_sent_no_check_block(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # The extractor's self-assessment is an anchor on the question the
     # reviewer is about to be asked, so it is withheld exactly as the
     # checker's verdicts are. Read off the assembled user message.
     orch, adapter = _prepared(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         [_resp(_mark_complete("t1", "checked"))])
     orch.extraction_record.record_initial_check(
         {"text_readable": True}, role=ROLE_EXTRACTOR)
@@ -822,7 +822,7 @@ def test_the_reviewer_is_sent_no_check_block(
     # The three absences below are only evidence if the message was read at
     # all: were the user blocks ever to stop being text dicts, `rendered`
     # would collapse to "" and every `not in` would hold for nothing.
-    assert orch.bundle.title in rendered
+    assert orch.paper.title in rendered
     assert "extractor said this" not in rendered
     assert "initial_check" not in rendered
     assert "quality_check" not in rendered

@@ -35,7 +35,7 @@ The verbatim-quote check is delegated to meltiro.quote_check.
 import re
 from dataclasses import dataclass
 
-from meltiro.bundle import normalise_label
+from meltiro.paper import normalise_label
 from meltiro.extraction_record import NOTES_KEY
 from meltiro.quote_check import validate_evidence
 from meltiro.reference_lists import resolve_reference_value
@@ -505,8 +505,8 @@ def validate_envelope(envelope, field_spec, paper_text, image_labels,
 
 _PRODUCER_KINDS = ("human", "llm")
 
-# Evidence verdicts that cannot be reached without the paper bundle. One
-# bundle supplies both halves of the source — the text a quote is checked
+# Evidence verdicts that cannot be reached without the paper package. One
+# package supplies both halves of the source — the text a quote is checked
 # verbatim against, and the label set an `<img>` reference resolves in — so
 # their absence is a single condition.
 #
@@ -514,7 +514,7 @@ _PRODUCER_KINDS = ("human", "llm")
 # every quote in the file would be reported as absent from a text that was
 # never supplied, which reads as wholesale fabrication and is really a
 # missing argument. The PRESENCE half of the evidence contract needs no
-# source and always runs for an LLM producer, so an audit without the bundle
+# source and always runs for an LLM producer, so an audit without the paper
 # still catches a value asserted with no evidence behind it and only defers
 # whether the evidence quoted is real.
 _SOURCE_DEPENDENT_EVIDENCE_CODES = frozenset({
@@ -786,7 +786,7 @@ def validate_extraction_output(template, extraction_output,
 
     `paper_text` decides whether the source-dependent half runs: with it,
     evidence quotes are checked verbatim and `<img>` labels are resolved
-    against the bundle's figures; without it those verdicts are unreachable
+    against the paper's pictures; without it those verdicts are unreachable
     and are not reported (see `_SOURCE_DEPENDENT_EVIDENCE_CODES`).
 
     Cross-field gate warnings run per record from the template's declared

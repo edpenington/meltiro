@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from direktoro import NormalisedUsage
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
@@ -60,7 +60,7 @@ def _resp_with_usage(tool_id, input_tokens, output_tokens):
 def _orch(config_dir, bundle_dir, out_dir, *, cap):
     """Extractor-only Orchestrator (checker and reviewer off)."""
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     return Orchestrator(
         config, bundle, out_dir,
         extractor_model=EXTRACTOR,
@@ -75,7 +75,7 @@ def _orch(config_dir, bundle_dir, out_dir, *, cap):
 
 
 def test_resume_totals_cover_both_segments(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     out_dir = tmp_path / "runs"
     seg1_cost = CARD.cost_of_call(input_tokens=1000, output_tokens=100)
     seg2_cost = CARD.cost_of_call(input_tokens=2000, output_tokens=200)
@@ -83,7 +83,7 @@ def test_resume_totals_cover_both_segments(
     # ------------------------------------------------------------------
     # Segment 1: cap of 1, one tool-calling turn with known usage, pause.
     # ------------------------------------------------------------------
-    orch1 = _orch(config_dir, bundle_minimal_dir, out_dir, cap=1)
+    orch1 = _orch(config_dir, paper_minimal_dir, out_dir, cap=1)
     orch1.prepare_new_session()
     orch1._adapter_for_role = lambda role: object()
 
@@ -113,7 +113,7 @@ def test_resume_totals_cover_both_segments(
     # Segment 2: resume (same cap, so the fingerprint gate accepts), then
     # raise the cap and complete with more known usage.
     # ------------------------------------------------------------------
-    orch2 = _orch(config_dir, bundle_minimal_dir, out_dir, cap=1)
+    orch2 = _orch(config_dir, paper_minimal_dir, out_dir, cap=1)
     orch2.resume_session(session_dir)
 
     # The reseed: accumulators carry segment 1's totals, not zero.

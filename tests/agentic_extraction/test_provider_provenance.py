@@ -17,7 +17,7 @@ Covers:
 import pytest
 
 import meltiro.orchestrator as orch_mod
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig, _build_checker_adapter
 from meltiro.config_bundle import load_config_bundle
 from meltiro.fingerprint import (
@@ -113,7 +113,7 @@ class TestCallIdentityComponent:
 
 def _prepared(config_dir, bundle_dir, out_dir, extractor_model):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     orch = Orchestrator(
         config, bundle, out_dir,
         extractor_model=extractor_model,
@@ -128,13 +128,13 @@ def _prepared(config_dir, bundle_dir, out_dir, extractor_model):
 
 
 def test_cross_provider_extractor_moves_only_config_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # Same prompts, template, tools, and decoding; only the extractor's
     # provider differs (Claude vs GPT). config_fp must move; checker_fp and
     # review_fp (both still Claude) must not. No API call is made.
-    a = _prepared(config_dir, bundle_minimal_dir, tmp_path / "a",
+    a = _prepared(config_dir, paper_minimal_dir, tmp_path / "a",
                   "claude-opus-4-7")
-    b = _prepared(config_dir, bundle_minimal_dir, tmp_path / "b",
+    b = _prepared(config_dir, paper_minimal_dir, tmp_path / "b",
                   "gpt-5.6-sol")
 
     assert a.session.meta["config_fp"] != b.session.meta["config_fp"]
@@ -143,16 +143,16 @@ def test_cross_provider_extractor_moves_only_config_fp(
 
 
 def test_routed_extractors_get_distinct_config_fps(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # The routed GLM/Qwen extractors (all vision-capable, all served via the
     # OpenRouter gateway but distinct slugs/upstreams) must each carry a
     # distinct config_fp, offline via prepare_new_session. This proves the
     # routed registry entries do not alias onto one another's fingerprint.
-    glm5v = _prepared(config_dir, bundle_minimal_dir, tmp_path / "glm5v",
+    glm5v = _prepared(config_dir, paper_minimal_dir, tmp_path / "glm5v",
                       "z-ai/glm-5v-turbo")
-    glm46 = _prepared(config_dir, bundle_minimal_dir, tmp_path / "glm46",
+    glm46 = _prepared(config_dir, paper_minimal_dir, tmp_path / "glm46",
                       "z-ai/glm-4.6v")
-    qwen = _prepared(config_dir, bundle_minimal_dir, tmp_path / "qwen",
+    qwen = _prepared(config_dir, paper_minimal_dir, tmp_path / "qwen",
                      "qwen/qwen3-vl-235b-a22b-instruct")
     fps = {glm5v.session.meta["config_fp"],
            glm46.session.meta["config_fp"],
@@ -185,8 +185,8 @@ class _FakeAdapter:
 
 
 def test_review_meta_records_resolved_model_and_decoding_params(
-        config_dir, bundle_minimal_dir, tmp_path):
-    orch = _prepared(config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path):
+    orch = _prepared(config_dir, paper_minimal_dir, tmp_path / "runs",
                      "claude-opus-4-7")
 
     # Reviewer returns no tool calls and no text: _final_review records
@@ -224,7 +224,7 @@ def test_review_meta_records_resolved_model_and_decoding_params(
 def _prepared_full(config_dir, bundle_dir, out_dir, *,
                    extractor_model, checker_model, review_model):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     orch = Orchestrator(
         config, bundle, out_dir,
         extractor_model=extractor_model,
@@ -239,7 +239,7 @@ def _prepared_full(config_dir, bundle_dir, out_dir, *,
 
 
 def test_each_role_selects_its_provider_adapter(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # Three roles, three providers: GPT extractor (OpenAI), Claude checker
     # (Anthropic), routed GLM reviewer (OpenRouter gateway). Each role resolves
     # the right adapter and endpoint from the registry, offline. The routed
@@ -248,7 +248,7 @@ def test_each_role_selects_its_provider_adapter(
     # shipped config names a routed model. What is pinned here is the
     # role -> adapter -> endpoint wiring, which holds either way.
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="gpt-5.6-sol",
         checker_model="claude-sonnet-4-6",
         review_model="z-ai/glm-5v-turbo")
@@ -280,9 +280,9 @@ def test_each_role_selects_its_provider_adapter(
 
 
 def test_extractor_provenance_recorded_for_gpt(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="gpt-5.6-sol",
         checker_model="claude-sonnet-4-6",
         review_model="claude-opus-4-7")
@@ -317,12 +317,12 @@ def test_extractor_provenance_recorded_for_gpt(
 # ---------------------------------------------------------------------------
 
 def test_extractor_call_sends_the_extractors_temperature(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A temperature-accepting extractor (the shipped Opus rejects it, which
     # would make the assertion vacuous), with the reviewer's temperature set to
     # a DIFFERENT value, so this can only pass by reading the extractor's own.
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_minimal_dir)
+    bundle = load_paper(paper_minimal_dir)
     orch = Orchestrator(
         config, bundle, tmp_path / "runs",
         extractor_model="claude-sonnet-4-6",
@@ -345,11 +345,11 @@ def test_extractor_call_sends_the_extractors_temperature(
 
 
 def test_extractor_call_omits_temperature_for_no_temperature_model(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # The adapter applies the quirk, so the orchestrator passes the configured
     # value down regardless; this pins that the value reaching the adapter is
     # the extractor's, and that the resolver then drops it for Opus.
-    orch = _prepared(config_dir, bundle_minimal_dir, tmp_path / "runs",
+    orch = _prepared(config_dir, paper_minimal_dir, tmp_path / "runs",
                      "claude-opus-4-7")
     assert resolved_decoding_params(
         "claude-opus-4-7", sampling=orch.sampling,
@@ -370,7 +370,7 @@ def _orch_for_fp(config_dir, bundle_dir, out_dir, *, extractor_model,
     # copy for the same reason.
     sampling = dict(sampling) if sampling else {"temperature": 0.0}
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_dir)
+    bundle = load_paper(bundle_dir)
     orch = Orchestrator(
         config, bundle, out_dir,
         extractor_model=extractor_model,
@@ -390,36 +390,36 @@ def _orch_for_fp(config_dir, bundle_dir, out_dir, *, extractor_model,
 
 
 def test_temperature_change_does_not_move_no_temperature_config_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # No spurious split: the extractor (Opus) rejects temperature, so two runs
     # differing only in the config temperature send identical decoding params
     # and must share config_fp.
-    a = _orch_for_fp(config_dir, bundle_minimal_dir, tmp_path / "a",
+    a = _orch_for_fp(config_dir, paper_minimal_dir, tmp_path / "a",
                      extractor_model="claude-opus-4-7", sampling={"temperature": 0.0})
-    b = _orch_for_fp(config_dir, bundle_minimal_dir, tmp_path / "b",
+    b = _orch_for_fp(config_dir, paper_minimal_dir, tmp_path / "b",
                      extractor_model="claude-opus-4-7", sampling={"temperature": 0.9})
     assert a.session.meta["config_fp"] == b.session.meta["config_fp"]
 
 
 def test_temperature_change_moves_accepting_extractor_config_fp(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # Sonnet accepts temperature, so it is actually sent: changing it must move
     # config_fp (the sent params differ).
-    a = _orch_for_fp(config_dir, bundle_minimal_dir, tmp_path / "a",
+    a = _orch_for_fp(config_dir, paper_minimal_dir, tmp_path / "a",
                      extractor_model="claude-sonnet-4-6", sampling={"temperature": 0.0})
-    b = _orch_for_fp(config_dir, bundle_minimal_dir, tmp_path / "b",
+    b = _orch_for_fp(config_dir, paper_minimal_dir, tmp_path / "b",
                      extractor_model="claude-sonnet-4-6", sampling={"temperature": 0.9})
     assert a.session.meta["config_fp"] != b.session.meta["config_fp"]
 
 
 def test_registry_quirk_edit_moves_all_three_stage_fingerprints(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # All three stages on Sonnet at temperature 0.0 (sent). Declaring the
     # control refused drops it from every stage's sent params, so editing that
     # one registry declaration moves config_fp, checker_fp, and review_fp
     # together. A registry edit therefore cannot change the wire without moving
     # a fingerprint.
-    before = _orch_for_fp(config_dir, bundle_minimal_dir, tmp_path / "before",
+    before = _orch_for_fp(config_dir, paper_minimal_dir, tmp_path / "before",
                           extractor_model="claude-sonnet-4-6",
                           checker_model="claude-sonnet-4-6",
                           review_model="claude-sonnet-4-6", sampling={"temperature": 0.0})
@@ -435,7 +435,7 @@ def test_registry_quirk_edit_moves_all_three_stage_fingerprints(
                             rejects_sampling=frozenset({"temperature"}),
                             sampling_bands={}))
 
-    after = _orch_for_fp(config_dir, bundle_minimal_dir, tmp_path / "after",
+    after = _orch_for_fp(config_dir, paper_minimal_dir, tmp_path / "after",
                          extractor_model="claude-sonnet-4-6",
                          checker_model="claude-sonnet-4-6",
                          review_model="claude-sonnet-4-6", sampling={"temperature": 0.0})
@@ -445,9 +445,9 @@ def test_registry_quirk_edit_moves_all_three_stage_fingerprints(
 
 
 def test_checker_provenance_recorded_for_routed_glm(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="claude-opus-4-7",
         checker_model="z-ai/glm-5v-turbo",
         review_model="claude-opus-4-7")
@@ -505,14 +505,14 @@ def _routed_extractor_response(reported_cost, *, generation_id="gen-abc",
 
 
 def test_routed_extractor_costs_from_reported_and_records_receipts(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A routed extractor: cost comes FROM the response. This run configures no
     # rate card at all, so the only way a figure can appear is the reported-cost
     # branch, which proves it is the one taken. The transport + generation id
     # land in meta too, so what a run spent and where it was served are both
     # readable from run.json alone.
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="z-ai/glm-5v-turbo",
         checker_model="claude-sonnet-4-6",
         review_model="claude-opus-4-7")
@@ -529,11 +529,11 @@ def test_routed_extractor_costs_from_reported_and_records_receipts(
 
 
 def test_routed_extractor_missing_reported_cost_raises_loudly(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A routed response with no reported cost is a plumbing fault; recording it
     # as $0 is forbidden, so accumulation raises loudly.
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="z-ai/glm-5v-turbo",
         checker_model="claude-sonnet-4-6",
         review_model="claude-opus-4-7")
@@ -545,12 +545,12 @@ def test_routed_extractor_missing_reported_cost_raises_loudly(
 
 
 def test_direct_only_run_records_direct_transport_and_empty_generation_ids(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     # A direct (Anthropic/OpenAI) extractor: transport "direct", generation_ids
     # present-but-empty (so a consumer never has to distinguish absent from
     # none), and no served_providers key.
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="gpt-5.6-sol",
         checker_model="claude-sonnet-4-6",
         review_model="claude-opus-4-7")
@@ -572,11 +572,11 @@ def test_direct_only_run_records_direct_transport_and_empty_generation_ids(
 
 
 def test_mixed_transport_direct_extractor_routed_checker(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # A direct extractor with a routed checker: the run's transport collapses to
     # "mixed", and the routed checker call's generation id is captured.
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="claude-opus-4-7",
         checker_model="z-ai/glm-5v-turbo",
         review_model="claude-opus-4-7")
@@ -621,7 +621,7 @@ def test_mixed_transport_direct_extractor_routed_checker(
 
 
 def test_checker_generation_ids_are_field_ordered_not_completion_ordered(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     # The checker fan-out's on_complete callback fires in thread-COMPLETION order,
     # but the generation-id receipts must land in meta in field_path order (the
     # same reproducible order run_checker_batch returns verdicts in), so two
@@ -630,7 +630,7 @@ def test_checker_generation_ids_are_field_ordered_not_completion_ordered(
     # "study.zzz" COMPLETES BEFORE "study.aaa"; the stored order must still be
     # [aaa, zzz].
     orch = _prepared_full(
-        config_dir, bundle_minimal_dir, tmp_path / "runs",
+        config_dir, paper_minimal_dir, tmp_path / "runs",
         extractor_model="claude-opus-4-7",
         checker_model="z-ai/glm-5v-turbo",
         review_model="claude-opus-4-7")

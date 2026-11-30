@@ -58,6 +58,14 @@ from meltiro.rates import cost_with_coverage
 # diagnostics directory: it is a record of the run, not the run's product.
 TRANSCRIPT_FILENAME = "transcript.md"
 
+# The paper's fingerprint axes, and those a session recorded under the
+# paper-bundle format (meltiro 0.4 and earlier).
+_PAPER_AXES = ("paper_fp", "text_fp", "figures_fp", "sidecar_fp",
+               "supplements_fp")
+_BUNDLE_AXES = ("bundle_fp", "manifest_fp", "tables_fp")
+_BUNDLE_FORMAT_AXES = ("bundle_fp", "text_fp", "figures_fp", "manifest_fp",
+                       "tables_fp", "supplements_fp")
+
 # Event names that belong to the final reviewer's own conversation. The
 # reviewer's turns also carry `stage: "review"` on the events it shares names
 # with the extractor (`assistant_message`, `assistant_text`), so the classifier
@@ -864,21 +872,27 @@ class _Renderer:
         # The other half of "the same fingerprint plus the same INPUT". The
         # sentence above rests on the paper, and a reader could not see it
         # here: these are what say which paper, and which part of it moved
-        # when a resume is refused. `bundle_fp` is the digest of the five
+        # when a resume is refused. `paper_fp` is the digest of the four
         # beside it, printed first because it is what a consumer keys on.
         self._p()
+        # A session recorded under the old paper-bundle format holds that
+        # format's axes, and they are shown as it recorded them.
+        bundle = any(axis in meta for axis in _BUNDLE_AXES)
+        axes = _BUNDLE_FORMAT_AXES if bundle else _PAPER_AXES
         self._p(
-            "And the paper the run was asked of. `bundle_fp` folds the five "
-            "axes under it; each of those moves only for its own part of the "
-            "bundle, which is what lets a refused resume name the part that "
-            "moved."
+            ("And the paper the run was asked of, as the paper-bundle format "
+             "this session ran under recorded it. `bundle_fp` folds the axes "
+             "under it.") if bundle else
+            ("And the paper the run was asked of. `paper_fp` folds the four "
+             "axes under it; each of those moves only for its own part of the "
+             "package, which is what lets a refused resume name the part that "
+             "moved.")
         )
         self._p()
         self._block(_kv_table(["Paper axis", "Value"], [
             (f"`{axis}`", _code_cell(meta.get(axis))
              if meta.get(axis) else "*(not recorded)*")
-            for axis in ("bundle_fp", "text_fp", "figures_fp", "manifest_fp",
-                         "tables_fp", "supplements_fp")
+            for axis in axes
         ]))
 
     def _render_structure(self):
@@ -1186,11 +1200,10 @@ class _Renderer:
             "instrument-extractor-user",
             "2.2 The extractor's first user message",
             self.s.instrument["extractor_user"],
-            "The text portion of the opening user message: the paper text; "
-            "each attached exhibit's label, its caption, its printed footnote "
-            "and its content as text where the bundle carries them; and each "
-            "supplement in a section of its own. The figures themselves went "
-            "alongside it as image parts, and are listed in 2.6.",
+            "The text portion of the opening user message: the paper text, "
+            "tables included; each attached picture's name and caption; and "
+            "each supplement in a section of its own. The pictures themselves "
+            "went alongside it as image parts, and are listed in 2.6.",
         )
         self._render_prompt(
             "instrument-review-system",
@@ -1374,85 +1387,49 @@ class _Renderer:
                     "session.*")
             self._p()
             return
-        # An entry is `{"label", "document", "caption", "notes",
-        # "transcribed"}`: the label an `<img>` citation names, the document
-        # the crop came out of, the paper's own caption for it, the footnote
-        # printed under it, and whether its content rode with it as text. The
-        # two texts are the half a label cannot carry and the bundle directory
-        # is not required to still hold. A bare string is a label on its own,
-        # from a session whose record keeps none of them; it is read as an
-        # exhibit whose caption and footnote are unknown, and the cells say so
-        # rather than the section failing to render.
+        # An entry is `{"label", "document", "caption"}`: the name an
+        # `<img>` citation gives, the document the picture came out of, and
+        # its printed label and caption. A bare string is a name on its own.
         exhibits = [{"label": e, "caption": None} if isinstance(e, str) else e
                     for e in exhibits]
         labels = [e["label"] for e in exhibits]
         if not exhibits:
             self._p(
-                "No figures were attached to the extractor's prompt: the "
-                "paper bundle supplies none. The extractor and the reviewer "
-                "are shown every exhibit a bundle supplies and the checker "
-                "the one a citation names, so a run configured with a model "
-                "that cannot read one is refused before it starts — there is "
-                "no other reason this section can be empty."
+                "No pictures were attached to the extractor's prompt: the "
+                "paper has none."
             )
             self._p()
         else:
             checker_on = (self.s.meta.get("structure") or {}).get("checker")
             self._p(
-                "The cropped figures attached to the extractor's prompt as "
-                "image parts, each under the caption the paper prints beside "
-                "it, the footnote it prints under it where the bundle's "
-                "declaration records one, and whether its content rode with "
-                "the crop as text. The document column says which document "
-                "each crop came out of: the article, or the supplement that "
-                "printed it. A supplement is a separate document from the "
-                "article and is often not reviewed to its standard, so a "
-                "value read from one is a claim about that document."
-                # True only of a run with a checker: with the stage off no
-                # field is sent anywhere, and the sentence would describe a
-                # call this run never made.
-                + (" A field whose evidence cites one of these labels had "
-                   "the crop itself sent to the checker as its evidence."
+                "The pictures attached to the extractor's prompt as image "
+                "parts, each under the label and caption the paper prints "
+                "for it. The document column says which document each came "
+                "out of: the article, or a supplement. A supplement is often "
+                "not reviewed to the article's standard, so a value read from "
+                "one is a claim about that document."
+                + (" A field whose evidence cites one of these names had "
+                   "the picture itself sent to the checker as its evidence."
                    if checker_on else "")
             )
             self._p()
             rows = [[f"`{e['label']}`",
-                     # Which document printed the crop. A null under a
-                     # recorded key is the article's own exhibit; a name is
-                     # the supplement that carried it. A missing key is a
-                     # session whose record kept no document at all, told
-                     # apart on the key the way the footnote below is.
                      (_cell(_present(e["document"], absent="the article"))
                       if "document" in e else _present(None)),
-                     # The paper's own prose, so both are escaped as cells:
-                     # a caption or a footnote may carry a pipe.
                      _cell(_present(e.get("caption"))),
-                     # A footnote is optional in the format, so the two
-                     # absences are different facts and are told apart on the
-                     # key: a null under a recorded key is an exhibit the
-                     # paper printed no footnote under, and a missing key is a
-                     # session that recorded none for any exhibit.
-                     _cell(_present(e["notes"], absent="*(none printed)*")
-                           if "notes" in e else _present(None)),
-                     # Whether the exhibit's content rode with the crop as
-                     # text, which is what answers, per exhibit, whether a
-                     # cell was read as text or off pixels — without a reader
-                     # going back through the recorded prompt for it.
-                     ("yes" if e.get("transcribed") else "no")
-                     if "transcribed" in e else _present(None),
                      _code_cell((hashes.get(e["label"]) or {}).get("sha256")),
                      _present((hashes.get(e["label"]) or {}).get(
                          "byte_length"))]
                     for e in exhibits]
             self._block(_table(
-                ["Label", "Document", "Caption", "Footnote",
-                 "Content as text", "SHA-256 of the cropped PNG", "Bytes"],
+                ["Name", "Document", "Caption", "SHA-256 of the picture",
+                 "Bytes"],
                 rows))
         extra = sorted(set(hashes) - set(labels))
         if extra:
             self._p(
-                "The paper bundle also carries these figures, hashed at "
-                "session start but not attached to the extractor's prompt: "
+                "The paper also carries these pictures, hashed at session "
+                "start but not attached to the extractor's prompt: "
                 + ", ".join(f"`{label}`" for label in extra) + "."
             )
             self._p()
@@ -2308,8 +2285,8 @@ def _describe_run_event(event):
             f"{event.get('delay_seconds')}s): "
             + json.dumps(event.get("error") or "", ensure_ascii=False))
     if name == "summary_mismatch_advisory":
-        return ("the extracted study summary diverges from the paper "
-                "bundle's manifest summary: "
+        return ("the extracted study summary diverges from the paper's "
+                "abstract: "
                 + json.dumps(event.get("message") or event,
                               ensure_ascii=False))
     if name == "torn_line_dropped":

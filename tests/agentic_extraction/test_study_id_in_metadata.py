@@ -6,15 +6,15 @@ each record: one run has one study, so one home for the id cannot disagree with
 itself. This test pins that location so a change that drops it fails loudly.
 """
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
 
 
 def test_meta_json_carries_manifest_study_id(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     config = load_config_bundle(config_dir)
-    bundle = load_bundle(bundle_minimal_dir)
+    bundle = load_paper(paper_minimal_dir)
     orch = Orchestrator(
         config, bundle, tmp_path / "runs",
         extractor_model="claude-opus-4-8",

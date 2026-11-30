@@ -664,8 +664,8 @@ class TestNoSystemPromptPromisesAnAttachment:
         # The other half of the pair: the convention is described, so the
         # absence above is the promise going rather than the whole subject.
         text = engine_half(load_config_bundle(config_dir)).lower()
-        assert "attached images" in text
-        assert "labelled" in text
+        assert "attached image" in text
+        assert "introduced by its name in brackets" in text
 
 
 # ---------------------------------------------------------------------------

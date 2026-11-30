@@ -25,7 +25,7 @@ import json
 import pytest
 
 from direktoro import NormalisedResponse, NormalisedUsage
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig, check_one_field
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import CheckerError
@@ -73,7 +73,7 @@ def _response(content, *, model, stop_reason):
 
 def _orch(config_dir, bundle_dir, out_dir):
     orch = Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(max_tokens=1024, checker_model=CHECKER),
         review_model=None,
@@ -96,8 +96,8 @@ def _events(orch, name):
 class TestTheExtractorStopsOnTheFirstRefusal:
 
     def test_one_refused_turn_ends_the_run_as_error(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         calls = []
 
         def _call(adapter, tool_defs):
@@ -121,8 +121,8 @@ class TestTheExtractorStopsOnTheFirstRefusal:
         assert _events(orch, "text_only_stall") == []
 
     def test_the_refusal_is_its_own_event_and_rides_the_turn_record(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         orch._call_extractor = lambda a, t: _response(
             [_Text("no")], model=EXTRACTOR, stop_reason="refusal")
 
@@ -138,11 +138,11 @@ class TestTheExtractorStopsOnTheFirstRefusal:
         assert assistant["turn_id"] == refused["turn_id"]
 
     def test_the_transcript_says_the_refusal_in_words(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # The transcript is what an operator reads to find out why a run
         # stopped. A refusal reaching it as its own JSON is the one outcome
         # the document cannot explain.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         orch._call_extractor = lambda a, t: _response(
             [_Text("I can't help with that.")],
             model=EXTRACTOR, stop_reason="refusal")
@@ -166,14 +166,14 @@ class TestTheExtractorStopsOnTheFirstRefusal:
                 "the provider's filter blocks") in transcript
 
     def test_the_mechanism_survives_a_turn_record_without_the_field(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # `meltiro transcript` renders a session from its files, and a session
         # whose `assistant_message` carries no `stop_reason` still has the
         # refusal event's copy of it. Read off the turn record alone, that
         # document would say what the refusal cost the run and never say a
         # filter or a decline is what happened — the one thing the operator
         # needs before deciding whether to change the prompt or the paper.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         orch._call_extractor = lambda a, t: _response(
             [_Text("I can't help with that.")],
             model=EXTRACTOR, stop_reason="refusal")
@@ -197,11 +197,11 @@ class TestTheExtractorStopsOnTheFirstRefusal:
         assert "there is no extraction to call valid or invalid" in document
 
     def test_a_refusal_outranks_a_tool_call_in_the_same_turn(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # direktoro's vocabulary puts `refusal` ahead of `tool_use`: a reply
         # that declined has declined whatever else it emitted. Dispatching the
         # call would act on a turn the provider says was blocked.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         orch._call_extractor = lambda a, t: _response(
             [_ToolUse("view_summary", {})],
             model=EXTRACTOR, stop_reason="refusal")
@@ -211,10 +211,10 @@ class TestTheExtractorStopsOnTheFirstRefusal:
         assert orch.session.meta.get("tool_call_count", 0) == 0
 
     def test_an_ordinary_tool_free_turn_is_still_re_prompted(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # The pair to the tests above: `end_turn` with no tool call is the
         # state the re-prompt exists for, and it still gets one.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
         orch._call_extractor = lambda a, t: _response(
             [_Text("Let me think about this.")],
             model=EXTRACTOR, stop_reason="end_turn")
@@ -305,7 +305,7 @@ def _review_orch(config_dir, bundle_dir, out_dir, responses):
     """A prepared orchestrator whose REVIEW stage runs the real loop against
     `responses`, with the extractor loop stubbed at its own seam."""
     orch = Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=EXTRACTOR,
         checker_config=CheckerConfig(max_tokens=1024, checker_model=CHECKER),
         review_model=REVIEWER,
@@ -327,12 +327,12 @@ def _review_orch(config_dir, bundle_dir, out_dir, responses):
 class TestAReviewerTurnRecordsHowItEnded:
 
     def test_a_truncated_reviewer_turn_says_so_in_the_transcript(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
         # A reviewer turn cut off at the output cap, then one that concludes.
         # The truncated turn's prose stops mid-sentence, and a reader with no
         # note above it reads that as the reviewer's whole thought.
         orch = _review_orch(
-            config_dir, bundle_minimal_dir, tmp_path / "runs",
+            config_dir, paper_minimal_dir, tmp_path / "runs",
             [_response([_Text("The primary aim as extracted does not match "
                               "the abstract, and the sample size is")],
                        model=REVIEWER, stop_reason="max_tokens"),

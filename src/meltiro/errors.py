@@ -66,19 +66,15 @@ class ResumeRefused(SessionError):
     in_progress, config_fp mismatch, etc.). The message explains why."""
 
 
-class BundleError(AgenticExtractionError):
-    """Raised when a paper bundle cannot be loaded.
-
-    Carries the full list of problems the format reported (one string per
-    problem) so the caller sees every issue at once rather than the first
-    that trips.
-    """
+class PaperError(AgenticExtractionError):
+    """Raised when a paper package cannot be loaded. Carries every problem
+    found, one string each, rather than the first."""
 
     def __init__(self, problems, path=None):
         self.problems = list(problems)
         self.path = path
-        prefix = f"Invalid paper bundle at {path}: " if path else \
-            "Invalid paper bundle: "
+        prefix = f"Invalid paper package at {path}: " if path else \
+            "Invalid paper package: "
         super().__init__(prefix + "; ".join(self.problems))
 
 

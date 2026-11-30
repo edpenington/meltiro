@@ -17,8 +17,8 @@ every extracted field.
 ## What it does, and what it does not
 
 **It takes** a *config bundle* (extraction template, prompts, reference lists,
-pipeline settings) and a *paper bundle* (clean full text, cropped tables and
-figures and their content as text, any supplementary material, a manifest),
+pipeline settings) and a *paper package* (the article as JATS, its figure and
+table pictures, its supplements, and a record of where it all came from),
 and **returns** a validated extraction in which every
 field carries its evidence (if applicable), plus a deterministic record of how
 the run went. The extraction output can contain both study-level fields (e.g.
@@ -27,10 +27,11 @@ than once per study (e.g. prevalence estimates, treatment effects), each with
 its own set of fields (subgroups, controls, etc.). Currently only one record
 type is permitted per run.
 
-**It does not** fetch or convert papers, crop figures, judge whether a crop is
-good, or replace human verification. Producing the paper bundle is
-[alteksto](https://github.com/edpenington/alteksto)'s job: it owns the format,
-converts a paper PDF to it, and validates the result. It does not guarantee
+**It does not** fetch or convert papers, judge whether a picture of a table is
+legible, or replace human verification. Producing the paper package is
+[alteksto](https://github.com/edpenington/alteksto-next)'s job: it owns the
+format, builds a package from a deposit or a PDF, validates it, and renders it
+as the text and pictures every role is shown. It does not guarantee
 that the same fingerprint yields the same output: a fingerprint pins a run's
 *inputs*, never its outputs.
 
@@ -48,23 +49,20 @@ record, commentary that is never validated (see [Outputs](#outputs)).
 The template determines which fields require evidence. A field marked 
 `evidence: required` holding a non-null value is rejected — and handed 
 back to the model with the reason — unless it carries at least one `<q>` 
-quotation located verbatim in `text.md`, or an `<img>` reference to a cropped 
-exhibit the paper bundle supplies. Three cases sit outside that guarantee:
+quotation located verbatim in the paper's text (the article, tables included,
+or a supplement's), or an `<img>` reference to a picture the paper supplies. Three cases sit outside that guarantee:
 
 - `evidence: optional` fields, for judgements the paper does not state, accept
   a non-null value with no evidence at all. How many a review has is a property
   of the template its author writes.
 - A null value never demands evidence, whatever the field is marked; an
   evidence string on one is a free-text explanation of the absence.
-- An `<img>` reference is checked only for its label resolving to a crop the
-  bundle declared and supplied. **Nothing reads the image.** A crop that clips
-  its header row, or catches the wrong table, satisfies `evidence: required`
-  for any value whatever. Whether the exhibit supports the extracted value
-  is only judged by the checker LLM. Where the bundle supplies the exhibit's
-  content as text, the transcription is shown to every role beside the crop
-  and makes a cell legible, and the citation is still checked for nothing but
-  the label. A value read from a table is a value no deterministic check has
-  verified.
+- An `<img>` reference is checked only for its name resolving to a picture
+  the paper supplies. **Nothing reads the image.** Whether the picture
+  supports the extracted value is only judged by the checker LLM. A table the
+  paper carries as data is in the text, so a value read from it is quoted and
+  checked verbatim; one carried only as a picture is a value no deterministic
+  check has verified.
 
 The two self-assessment blocks, `initial_check` and `quality_check`, are the
 roles' reports on how the run went rather than claims about the paper, so they
@@ -74,7 +72,7 @@ There are three agent roles. They are deliberately uncorrelated: each has its
 own prompt and its own context, and they may be assigned different models
 (`pipeline.yaml` sets one per role).
 
-1. **Extractor** (once per paper) — an agentic loop with the paper bundle in
+1. **Extractor** (once per paper) — an agentic loop with the paper in
    context and ten tools. It must open with `record_initial_check`, its report
    on the material it was handed. It then fills a validated extraction output
    with `update_study`, `add_record`, `update_record` and `remove_record`. It
@@ -90,8 +88,8 @@ own prompt and its own context, and they may be assigned different models
    or not the field requires evidence. The Checker sees the field definition, a
    short identity context for the paper (and the record, if it's a record-level
    field), the extracted value, the recorded evidence — a quote with the paper
-   text around it, or for an `<img>` citation the crop itself with its printed
-   footnote and its content as text where the bundle carries them — and the
+   text around it, or for an `<img>` citation the picture itself with the
+   exhibit's footnotes and, for a table, its HTML — and the
    extractor's note on the field where it wrote one, and is asked only whether
    the evidence supports the value. A
    challenge is advisory and returns in the same tool result as any validation
@@ -113,7 +111,7 @@ folds into the fingerprints.
 ```mermaid
 flowchart TD
     CB["<b>Config bundle</b><br/>template (including reference lists), prompts, pipeline.yaml"]
-    PB["<b>Paper bundle</b><br/>text, cropped exhibits and<br/>their content as text, supplements"]
+    PB["<b>Paper package</b><br/>rendered by alteksto: text with tables,<br/>pictures, supplements"]
 
     subgraph APP["meltiro"]
         direction TB
@@ -158,8 +156,8 @@ cannot clobber each other's entry, and `fcntl` is POSIX-only. Windows is not
 supported and is not tested at this stage.
 
 *meltiro* depends on two sister packages, neither on PyPI yet, so both are
-installed first: [alteksto](https://github.com/edpenington/alteksto), which
-owns the paper bundle format and is where a bundle is produced, and
+installed first: [alteksto](https://github.com/edpenington/alteksto-next),
+which owns the paper package format and renders a package for a run, and
 [direktoro](https://github.com/edpenington/direktoro), the shared provider
 layer that owns the model registry and the adapters.
 
@@ -171,10 +169,11 @@ python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
-`requirements/sisters.txt` names both sisters by release tag: the releases this
-tree is tested against. The floors in `pyproject.toml` are what a consumer
-installing *meltiro* needs, and the suite holds each floor to the pinned
-release, so the two files move together.
+`requirements/sisters.txt` names what this tree is tested against: direktoro
+by release tag, and alteksto by the commit that becomes its v1.0.0a1.
+`pyproject.toml` floors both at those releases (`alteksto>=1.0.0a1`), and the
+suite holds the two files to each other. The old alteksto (0.x) reads a
+different format, and *meltiro* refuses it at import.
 
 Verify with the test suite, which needs no API key and makes no network call (a
 guard in `tests/conftest.py` enforces that rather than leaving it to chance):
@@ -189,18 +188,17 @@ without spending anything:
 ```bash
 .venv/bin/meltiro extract \
   --config tests/fixtures/config_synthetic \
-  --paper tests/fixtures/bundle_minimal \
+  --paper tests/fixtures/packages/demo-001 \
   --dry-run
 ```
 
 A dry run makes no API call, needs no key, and creates no session. It loads and
-validates both bundles and prints both halves of the conversation the
-extractor and the reviewer would each be opened with: the system message, and
-the user message itself — the paper's whole text, every supplement in its own
-delimited section, and each exhibit under the label a role must cite with its
-footnote and its content as text where the bundle carries them. Each is
-projected from the message the run would send, so only the crops' bytes are
-absent, and each is named where it attaches. The reviewer's carries all of
+validates the config bundle and the paper package and prints both halves of
+the conversation the extractor and the reviewer would each be opened with: the
+system message, and the user message itself — the paper's whole text, every
+supplement in its own delimited section, and each picture under the name a
+role must cite. Each is projected from the message the run would send, so only
+the pictures' bytes are absent, and each is named where it attaches. The reviewer's carries all of
 that too; the assembled extraction output is the one part of it that does not
 exist until a run has produced one, and the preview says so where it will sit.
 The Checker's half is per field rather than per run, so what the report shows
@@ -208,24 +206,24 @@ for it is its system message, its verdict schema, the scaffold, and one
 specimen check, below.
 
 Beside them the report prints the tool catalogue, the exhibits attached, and
-the fingerprints: the run's own axes and the paper's, so whether a crop, a
-transcription or a supplement moved the input's identity is answerable without
+the fingerprints: the run's own axes and the paper's, so whether the text, a
+picture or a supplement moved the input's identity is answerable without
 paying for the run that would record it. With the Checker on it also prints the
 scaffold every per-field check is asked through, and fills it in as a specimen
 check for the first field of your template whose evidence is required (or,
 where no field requires any, the first a check could reach), so the question a
 check puts can be read before one is paid for. Add `--out DIR` to write every
 section the report printed to `{out}/{study}/dry_run/` as well, one file per
-section; a study supplying no crops gets no exhibit manifest file. The same
+section; a study with no pictures gets no exhibit manifest file. The same
 command without `--dry-run` calls the providers and needs their keys.
 
 ## Usage
 
 ```bash
-meltiro extract --config CONFIG_DIR --paper BUNDLE_DIR [--paper ...] [--out DIR]
+meltiro extract --config CONFIG_DIR --paper PACKAGE_DIR [--paper ...] [--out DIR]
 meltiro transcript SESSION_DIR --out FILE
-meltiro validate-bundle BUNDLE_DIR [BUNDLE_DIR ...]
-meltiro validate --config CONFIG_DIR EXTRACTION_OUTPUT [--paper BUNDLE_DIR]
+meltiro validate-package PACKAGE_DIR [PACKAGE_DIR ...]
+meltiro validate --config CONFIG_DIR EXTRACTION_OUTPUT [--paper PACKAGE_DIR]
 meltiro fingerprint --config CONFIG_DIR
 meltiro render-template --config CONFIG_DIR --view {operational,publication} --out FILE
 meltiro --version
@@ -233,8 +231,8 @@ meltiro --version
 
 `--version` takes no subcommand. It prints the release and the `engine_fp` this
 installation would record, with where that copy came from and both sister
-versions beside it — the provider layer that made the calls and the format
-release that admitted the paper, which are the two a `run.json` names — so an
+versions beside it — the provider layer that made the calls and the alteksto
+that read and rendered the paper, which are the two a `run.json` names — so an
 operator holding one can check the engine axis of a run against the code in
 front of them without opening Python. A
 source checkout prints its commit and whether the package's own files are
@@ -261,11 +259,12 @@ SESSION_DIR` continues a named session, and `--auto-resume` finds the newest
 in-progress session whose config still matches. A resume is refused if the
 config has drifted, because continuing under a changed instrument would
 produce a run no fingerprint describes. It is refused on the paper too: a
-session records six axes of the bundle it started against — `text_fp`,
-`figures_fp`, `manifest_fp`, `tables_fp`, `supplements_fp`, and `bundle_fp`
-folded from those five — and a bundle whose recorded five differ is refused
-naming the axes that moved, as is a session that never recorded one, since no
-bundle can match a value that was never written. A refused `--auto-resume`
+session records the paper's axes — `text_fp`, `figures_fp`, `sidecar_fp`,
+`supplements_fp`, and `paper_fp` folded from those four — and a paper whose
+recorded four differ is refused naming the axes that moved, as is a session
+that never recorded one, since no paper can match a value that was never
+written. A newer alteksto that renders the same package differently moves
+`text_fp`, and so refuses a resume too. A refused `--auto-resume`
 says so and starts a fresh session. The tool-call cap itself is
 deliberately in no fingerprint, so raising the cap and resuming is accepted
 rather than refused as drift.
@@ -280,11 +279,11 @@ completed. Pass `--paper` to quote-check the evidence too.
 
 **Exit codes.** `0` — the run produced a session and an output, including a run
 that paused on its cap (`in_progress`) or finished `failed_validation`. `1` —
-status `error`, a run paused on a provider-account refusal, an invalid bundle,
+status `error`, a run paused on a provider-account refusal, an invalid package,
 or any failure of the read-only subcommands. A provider-account pause is
 resumable but still exits nonzero: nothing in the process can clear it, and
 every remaining paper in a batch will stop the same way. `2` — a usage error,
-or a resume refused: for config drift, for a paper bundle whose axes differ
+or a resume refused: for config drift, for a paper whose axes differ
 from the session's, or for an axis the session never recorded.
 
 **Providers and keys.** Transport follows `direktoro`: its registry decides,
@@ -305,108 +304,77 @@ environment**: every model, decoding parameter and cap comes from the config
 bundle or an explicit flag, which is what makes a tagged tree fingerprint
 identically under any shell.
 
-## The paper bundle
+## The paper package
 
-*meltiro* consumes a directory per paper: the full text as markdown, the
-cropped tables and figures, a manifest naming them, and any supplementary
-material the paper carries.
+*meltiro* reads one directory per paper, a *paper package* built by
+[alteksto](https://github.com/edpenington/alteksto-next):
 
 ```
-paper-bundle/
-├── manifest.json      # required: identity and the exhibit declaration
-├── text.md            # required: the paper's full text as markdown
-├── figures/           # optional: one PNG per declared exhibit
-│   ├── table_01.png
-│   └── figure_02.png
-├── tables/            # optional: a table exhibit's content as text
-│   └── table_01.html
-├── supplements.json   # optional: what supplementary material is carried
-└── supplements/       # optional: one directory per supplement
-    └── supplement_a/  #   text.md, figures/, tables/ — no manifest of its own
+{id}/
+├── package.json        # identity and provenance
+├── article.xml         # the article, as JATS
+├── <graphics>          # the pictures article.xml references
+├── <supplement files>  # as the paper supplied them
+└── supplements/        # converted supplements, one directory each
 ```
 
-**The format belongs to [alteksto](https://github.com/edpenington/alteksto),
-and that is where to go to make one.** It specifies the format in
-[`docs/bundle.md`](https://github.com/edpenington/alteksto/blob/main/docs/bundle.md),
-it validates a bundle against that specification — the format's half of the
-verdict `meltiro validate-bundle` prints, and the first thing a run refuses
-behind — and it converts a paper PDF into a bundle, agentically and against
-the page. Any other tool that produces the same layout can feed *meltiro* just
-as well; the specification is what it has to satisfy. Every statement about
-alteksto in this document is checked against the release
-`requirements/sisters.txt` pins, and a rule this pipeline depends on rather
-than merely observes is marked as such where it is used.
+**The format and its reading belong to alteksto.** Its
+[`docs/package.md`](https://github.com/edpenington/alteksto-next/blob/main/docs/package.md)
+specifies a package, and
+[`docs/rendition.md`](https://github.com/edpenington/alteksto-next/blob/main/docs/rendition.md)
+what a consumer reads: `alteksto.format.render.render(path)` validates the
+package and returns it as markdown text and a list of exhibits. *meltiro*
+reads a package through that call and nothing else, so what every role is
+shown is alteksto's rendition:
 
-**Beyond the format, this pipeline refuses three things** the format accepts,
-each because a role would be misinformed by it: two exhibit labels that differ
-only in case or spacing, since a citation is resolved by the normalised label
-and the two would collapse into one; a supplement title of more than one line,
-since it is printed inside the line that opens the supplement's section; and
-any bundle string that spells a line the engine writes around the material it
-sends a model. The strings read for that last rule are `text.md`; the
-manifest's title, summary and DOI and each exhibit's caption and printed
-footnote; each `tables/*.html`; and, for every supplement, its declared title,
-its `text.md`, each exhibit's caption and footnote, and each of its
-transcriptions. The shapes refused are the engine's own: a heading such as
-`--- SUPPLEMENT 1 ---` in a paper's text loads, because the line that opens a
-section carries the supplement's name followed by a colon, while
-`--- END SUPPLEMENT name ---` is refused, because that is the shape that
-closes one. `meltiro validate-bundle` prints the format's problems and this
-pipeline's, each labelled `[format]` or `[meltiro]` by the side that found it,
-and says when the format's problems stopped this pipeline's checks from
-running at all.
+- `id` (the directory's name) names the output directory, so it is the handle
+  a study is known by through every session, run-log entry and fingerprint.
+- **The text** is the article as markdown with its metadata in front matter.
+  Tables are in it as HTML, where the paper places them, with their footnotes;
+  so a table carried as data is quoted like prose, a cell at a time. Every
+  `<q>` is checked verbatim against it (and against each supplement's text).
+  The match reads markdown's escapes and HTML's character references as the
+  characters they encode, so `[95% CI]` matches `\[95% CI\]` and `p < 0.05`
+  matches `p &lt; 0.05`. Inside a table cell, italics and bold drop away, a
+  line break is a space, and a superscript or subscript is marked `^` or `_`,
+  so `10<sup>-5</sup>` is quoted `10^-5` and never passes as the range
+  `10-5`. Markdown emphasis is not read, so an italic statistic rendered
+  `*N* = 42` in prose has to be quoted with its asterisks.
+- **Every picture of every exhibit** (each figure, and each table the paper
+  carries as a picture, with or without its data) is attached to the message
+  under its rendition name, which is what `<img>name</img>` cites, beside the
+  label and caption the paper prints; an exhibit printed as several pictures
+  sends each, named `fig1`, `fig1-2`, `fig1-3`. A table carried only as data
+  has no picture and is cited by quoting it. Pictures inside a table's cells
+  or a caption are named in the text and not attached. **No check reads a
+  picture.**
+- **Each supplement** the package declares arrives after the article in a
+  delimited section of its own, opened by a line naming it `supN` (its number
+  among the declared supplements) with the title the paper prints for it.
+  Inside are its text and pictures, or a note that it was not converted (a
+  spreadsheet, say) and so is not shown. Its exhibits' names begin `supN-`.
+  A supplement is often not reviewed to the article's standard, so the
+  section is what says which document a value was read from.
+- **The abstract** is what the Checker is shown as the paper's short
+  identity. Without one the Checker uses the extracted field the template
+  marks `role: summary`, and failing that, title plus DOI.
 
-What the format leaves to you, this pipeline then leans on:
+**Beyond the format, this pipeline refuses three things.** A paper whose
+pictures one message could not carry: the extractor and the reviewer are each
+sent every picture at once, so more than 100, any over 5 MB as sent, over
+8000 px on a side (2000 px once there are more than 20), or more than 32 MB in
+all would fail on the first call, after spend had begun; it is refused at load
+instead, naming the paper and the picture. A supplement title of more than
+one line, since it is printed inside the line that opens the supplement's
+section. And any text (the article, a supplement, an exhibit's caption, an
+unconverted supplement's file name or reason) that spells a line the engine
+writes around the material it sends a model. `meltiro validate-package`
+prints alteksto's problems and this pipeline's, labelled `[format]` or
+`[meltiro]` by the side that found it.
 
-- `id` names the output directory, so it is the handle a study is known by
-  through every session, run-log entry and fingerprint here.
-- `text.md` is the article's text as the models are shown it, and every `<q>`
-  is checked verbatim against it, markdown syntax included; each supplement's
-  prose is shown too, in its own section, and no `<q>` resolves against it. A
-  converter should keep inline
-  emphasis out of running text where it can: a sentence reporting an
-  italicised statistic as `*N* = 42` makes `*N* = 42`, not `N = 42`, the string
-  the Extractor must quote.
-- Each crop's `label` is the token a model cites as `<img>label</img>`, and it
-  arrives in the message under that label, the paper's caption for it, and the
-  exhibit's own printed footnote where the bundle's declaration records one
-  (`manifest.json` for the article's exhibits, `supplements.json` for a
-  supplement's). **No check reads the image.** A crop that clips its header
-  row, or catches the wrong table, satisfies every check the format makes;
-  looking at the crops stays a human job.
-  Nor can any check know the paper contains a table nobody cropped — that
-  question goes to the Extractor, which reads the paper.
-- `tables/<label>.html` is that exhibit's content as text, and it arrives in
-  the message beside the crop as the bundle wrote it, less the surrounding
-  whitespace of the file. It is the crop's cells made readable: a table's
-  numbers are otherwise resolved off pixels, since the format asks `text.md`
-  for the paper's prose and puts an exhibit's content here. The markup goes
-  through unrendered because it is what carries the structure — a header that
-  spans columns, a stub that spans rows — and those are what say which column
-  a number belongs to. It changes no citation: the crop is still what the
-  exhibit is, so a fact read from either is `<img>label</img>`. A `<q>`
-  resolves against `text.md` alone, and nothing under `tables/` is searched
-  for one. An exhibit with no file here is the ordinary case and says only
-  that the crop is the content.
-- Supplementary material is carried as its own document and reaches a run
-  that way. Each supplement arrives after the paper in a delimited section of
-  its own, opened by a line carrying the title the paper prints for it. Inside
-  are its prose, where it printed any, and its own exhibits attached like the
-  paper's, where it supplies any; where it lacks one or both, the section says
-  so in place. The article's place says, likewise, when the article prints no
-  exhibits of its own and only the supplementary material does, or when the
-  study supplies none at all. The section is what says which document a value
-  was read from: a supplement is often not reviewed to the article's standard
-  and can be revised after publication, so that distinction is part of the
-  claim. Exhibit labels are unique across the whole bundle — a rule of the
-  format this pipeline depends on, not merely observes — so an `<img>`
-  citation resolves without knowing which document it names. A
-  supplement's prose is **not** the paper text and no `<q>` resolves against
-  it — a quote certified verbatim is always a claim about the article, which
-  is also why a supplement landing moves neither `text_fp` nor `manifest_fp`.
-- `summary` is what the Checker is shown as the paper's short identity. Without
-  it the Checker uses the extracted field the template marks `role: summary`,
-  and failing that, title plus DOI.
+What a rendition does not carry, a run does not see: a package's
+`reading.json` and `verification.json` (how a page-read paper was read, and
+what the verifier doubted) are alteksto's record, not part of the rendition.
 
 ## The config bundle
 
@@ -703,8 +671,8 @@ The suite pins every config fingerprint to a literal, so a change to any
 preimage fails loudly and has to be a deliberate, reviewed decision rather
 than a silent drift. Pinned only in composition are `engine_fp`, which hashes
 the source itself; `run_fp`, which folds `engine_fp` in, so an edit to either
-package moves them both; and the six paper axes below, whose values belong to
-a bundle rather than to a config. What the literals fix for those is how each
+package moves them both; and the paper axes below, whose values belong to
+a paper rather than to a config. What the literals fix for those is how each
 preimage is assembled from fixed inputs, not the value a live run records, and
 the tests that say which edit moves which paper axis fix the rest.
 
@@ -716,38 +684,26 @@ different paper fingerprints identically, which is what makes those a statement
 about the question rather than the answer. The paper carries an identity of its
 own instead, recorded with the run and folded into nothing:
 
-- `text_fp` — the ARTICLE's `text.md`, hashed as the text a role is shown
-  rather than as the file's bytes, so a change no role can see moves nothing.
-  Every role is also shown each supplement's prose, which rides in
-  `supplements_fp`: the split is what lets a consumer identify the paper by
-  the article's own text.
-- `figures_fp` — the ARTICLE's cropped figures, as sorted (label,
-  content-hash) pairs.
-  A paper supplying no crops hashes a fixed token, so "no figures" is a
-  recorded fact rather than an absent one.
-- `manifest_fp` — `manifest.json` whole, as canonical JSON (keys sorted,
-  whitespace dropped), so an edited value moves it and a reformat or a key
-  reordering moves nothing.
-- `tables_fp` — the ARTICLE's table transcriptions, as sorted (label,
-  content-hash) pairs like the crops, each transcription hashed as the text a
-  role is shown. A paper transcribing nothing hashes the same fixed token, so
-  "no transcriptions" is a recorded fact too.
-- `supplements_fp` — the supplementary material, and all of it: each
-  supplement's name, printed title, prose, exhibit captions and footnotes,
-  crops and transcriptions. Separate from the axes above so that a consumer
-  identifying a paper by the article's own text and manifest is untouched
-  when a supplement lands, while one reading the whole bundle sees it.
-- `bundle_fp` — the five above, folded into one.
+- `text_fp` — the article's rendition text, which the extractor and reviewer
+  read and every quote is checked against. It moves when the package's
+  article moves, and when a newer alteksto renders it differently.
+- `figures_fp` — the article's pictures, as sorted (name, content-hash) pairs.
+  A paper with none hashes a fixed token, so "no pictures" is a recorded fact.
+- `sidecar_fp` — what `package.json` says that identifies the paper or
+  reaches a role: the id, the identity record, each source's hash, and each
+  supplement's file, hash, title, and whether and why not it was converted.
+  When it was generated and which checks it passed are left out.
+- `supplements_fp` — each supplement's name, title, whether it was converted,
+  its text and its pictures. Separate from the axes above, so supplementary
+  material landing later leaves the article's axes alone.
+- `paper_fp` — the four above, folded into one.
 
-Each part moves only for its own input. Edit a line of `text.md` and `text_fp`
-and `bundle_fp` move. Swap a crop for a better one and `figures_fp` and
-`bundle_fp` move. Re-transcribe one of the article's cells and `tables_fp` and
-`bundle_fp` move. Change the manifest's summary and `manifest_fp` and
-`bundle_fp` move. Touch anything inside a supplement — its prose, a caption, a
-crop, one of its transcriptions, its name — and `supplements_fp` and
-`bundle_fp` move, and no article axis does. So `run_fp` says what was asked
-and `bundle_fp` says what it was asked of, and either can be compared while
-the other varies.
+Each part moves only for its own input, so `run_fp` says what was asked and
+`paper_fp` what it was asked of, and either can be compared while the other
+varies. The alteksto that read and rendered the paper is recorded beside
+them as `alteksto_version`, `alteksto_commit` (from pip's install record) and
+`alteksto_source_hash` (a digest of `alteksto.format`), and a resume refused
+because the rendering changed says so.
 
 *meltiro*'s own prose — the engine prompts each role opens with, the framing the
 engine writes around your prompts, and every tool result and validation error it
@@ -791,8 +747,8 @@ prompt is required to ensure it exercises its best judgement.
 The Checker's per-field message is a scaffold delimited by `## ` headings
 (`checker_user.md`), and the paper's summary, the text around a quote, the
 extracted value and the extractor's note are interpolated into it as they
-stand. The bundle check refuses the `---` lines the engine writes around a
-paper and nothing else, so a bundle string or a model-written value that
+stand. The paper check refuses the `---` lines the engine writes around a
+paper and nothing else, so a paper's text or a model-written value that
 carries a `## ` line at column 0 is not refused and reaches the Checker as a
 heading of its own. See issue #19.
 
@@ -803,7 +759,7 @@ what a downstream consumer should build against:
 
 ```python
 from meltiro import (
-    load_config_bundle, load_bundle, validate_value,
+    load_config_bundle, load_paper, validate_value,
     validate_extraction_output, RUN_STATUSES,
 )
 ```
@@ -811,11 +767,10 @@ from meltiro import (
 `import meltiro` succeeds without `direktoro` installed: every name in
 `meltiro.__all__` is reachable with the provider layer absent. The model
 registry is direktoro's own surface and is imported from there; the CLI does
-require it. A consumer wanting a bundle's verdict without loading it calls
-`meltiro.bundle.bundle_problems`, which runs the format's validator
-(`alteksto.bundle.validate_bundle`) and this pipeline's three refusals and
-labels each problem by the side that found it; `load_bundle` refuses behind
-both.
+require it. A consumer wanting a package's verdict without loading it calls
+`meltiro.paper.paper_problems`, which runs alteksto's validator and renderer
+and this pipeline's two refusals and labels each problem by the side that
+found it; `load_paper` refuses behind both.
 
 **What `--no-deps` buys, exactly.** It is a way to install this wheel *without
 the provider layer* — direktoro and the provider SDKs it brings — not a claim
@@ -824,20 +779,17 @@ fetch them for you:
 
 ```bash
 pip install --no-deps "meltiro @ git+https://github.com/edpenington/meltiro"
-pip install "alteksto @ git+https://github.com/edpenington/alteksto"  # needed by
-pip install pyyaml                                                    # the import
+pip install "$(grep '^alteksto' requirements/sisters.txt)"  # needed by
+pip install pyyaml                                          # the import
 pip install python-dotenv   # needed by the CLI only; omit for library use
 ```
 
-Without either of the first two the import itself fails (`meltiro.bundle`
+Without either of the first two the import itself fails (`meltiro.paper`
 imports `alteksto`, `meltiro.reference_lists` imports `yaml`). alteksto brings
-nothing with it: its format contract is standard library only, and the page
-stack its own converter needs sits behind an extra. With those two, and with
-the whole provider layer and `python-dotenv` absent, every name in `__all__`
-resolves and nothing pulls direktoro into `sys.modules`. A
-`no-direktoro-import` job in CI installs exactly this way and asserts precisely
-that, and asserts off alteksto's own metadata that every requirement it
-declares sits behind an extra.
+its own dependencies (lxml, Pillow, and today PyMuPDF too). With those, and
+with the whole provider layer and `python-dotenv` absent, every name in
+`__all__` resolves and nothing pulls direktoro into `sys.modules`. A
+`no-direktoro-import` job in CI installs exactly this way and asserts that.
 
 Note the boundary around the bundle loaders. `load_config_bundle` validates
 everything a bundle settles on its own, but the model-registry and numeric

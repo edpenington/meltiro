@@ -179,7 +179,7 @@ class Instrument:
     def render_extractor_system_text(self):
         """The extractor's rendered system message.
 
-        Paper-independent by construction: the cropped exhibits a run attaches
+        Paper-independent by construction: the pictures a run attaches
         are labelled in the extractor's user message, so the same string
         serves every study extracted under this instrument.
         """

@@ -19,7 +19,7 @@ field shipping null, on the runs where the claim means something.
 
 import pytest
 
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.config_bundle import load_config_bundle
 from meltiro.orchestrator import Orchestrator
 from meltiro.run_log import load_log
@@ -32,9 +32,9 @@ REQUIRED_RECORD_FIELD = "gauge"
 Q_GAUGE = "<q>WDS-9 was administered</q>"
 
 
-def _orch(config_dir, bundle_minimal_dir, tmp_path):
+def _orch(config_dir, paper_minimal_dir, tmp_path):
     orch = Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_minimal_dir),
+        load_config_bundle(config_dir), load_paper(paper_minimal_dir),
         tmp_path / "runs",
         extractor_model="claude-opus-4-8",
         review_model=None,
@@ -114,8 +114,8 @@ class TestTheSweepItself:
 
 class TestTheShippedOutputIsSwept:
     def test_a_complete_run_shipping_a_null_required_field_warns(
-            self, config_dir, bundle_minimal_dir, tmp_path, capsys):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path, capsys):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path)
         _add_record(orch, gauge_value="WDS-9")
         # What a reviewer edit does: the value goes, the record stays.
         orch.extraction_record.records[0][REQUIRED_RECORD_FIELD]["value"] = None
@@ -127,8 +127,8 @@ class TestTheShippedOutputIsSwept:
         assert "WARNING: required-fields-null" in capsys.readouterr().err
 
     def test_the_warning_names_every_field_that_shipped_null(
-            self, config_dir, bundle_minimal_dir, tmp_path):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path)
         _add_record(orch, gauge_value="WDS-9")
         record = orch.extraction_record.records[0]
         record[REQUIRED_RECORD_FIELD]["value"] = None
@@ -140,8 +140,8 @@ class TestTheShippedOutputIsSwept:
         assert "outcome_variable" in warning
 
     def test_a_complete_run_with_every_required_field_set_says_nothing(
-            self, config_dir, bundle_minimal_dir, tmp_path):
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path)
+            self, config_dir, paper_minimal_dir, tmp_path):
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path)
         _add_record(orch, gauge_value="WDS-9")
         # The study block's required fields, filled the way a finished run
         # leaves them.
@@ -153,12 +153,12 @@ class TestTheShippedOutputIsSwept:
 
     @pytest.mark.parametrize("status", ["failed_validation", "error"])
     def test_an_aborted_run_is_not_faulted_for_being_incomplete(
-            self, config_dir, bundle_minimal_dir, tmp_path, status):
+            self, config_dir, paper_minimal_dir, tmp_path, status):
         # An aborted run stopped part-way, so unset required fields are the
         # expected shape of a work-in-progress snapshot. Naming them would
         # restate the status, and the claim the warning makes — that a run
         # which considered itself finished is not — would be false of it.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path)
         _add_record(orch, gauge_value="WDS-9")
         orch.extraction_record.records[0][REQUIRED_RECORD_FIELD]["value"] = None
         orch._finalise(status, failure_reason="surrendered"
@@ -166,12 +166,12 @@ class TestTheShippedOutputIsSwept:
         assert _warnings(orch) == []
 
     def test_validation_passed_still_reports_how_the_run_ended(
-            self, config_dir, bundle_minimal_dir, tmp_path):
+            self, config_dir, paper_minimal_dir, tmp_path):
         # The run-log flag is `status == "complete"` and stays that: it records
         # that the pipeline concluded and stands behind the result. What it is
         # NOT is a re-validation, which is why the warning beside it has to
         # carry the caveat.
-        orch = _orch(config_dir, bundle_minimal_dir, tmp_path)
+        orch = _orch(config_dir, paper_minimal_dir, tmp_path)
         _add_record(orch, gauge_value="WDS-9")
         orch.extraction_record.records[0][REQUIRED_RECORD_FIELD]["value"] = None
         orch._finalise("complete")

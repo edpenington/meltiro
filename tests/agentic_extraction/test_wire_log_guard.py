@@ -33,7 +33,7 @@ import pytest
 from direktoro import (
     NormalisedResponse, NormalisedUsage, ProviderRouteMismatch)
 from direktoro.registry import OPENROUTER_BASE_URL
-from meltiro.bundle import load_bundle
+from meltiro.paper import load_paper
 from meltiro.checker import CheckerConfig
 from meltiro.config_bundle import load_config_bundle
 from meltiro.errors import SessionError
@@ -100,7 +100,7 @@ def _orch(config_dir, bundle_dir, out_dir, *, review_model=None,
           extractor_model=EXTRACTOR):
     """An orchestrator keeping the wire log: the level the guard is about."""
     orch = Orchestrator(
-        load_config_bundle(config_dir), load_bundle(bundle_dir), out_dir,
+        load_config_bundle(config_dir), load_paper(bundle_dir), out_dir,
         extractor_model=extractor_model,
         checker_config=CheckerConfig(max_tokens=1024, checker_model=CHECKER),
         review_model=review_model,
@@ -129,12 +129,12 @@ def _break_wire_log(orch, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_a_failing_wire_log_leaves_an_extractor_run_complete(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     """The common path, and the one an unguarded write costs most: a turn that
     was served, answered, and billed, whose only fault is the document written
     about it."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out)
+    orch = _orch(config_dir, paper_minimal_dir, out)
     adapter = _CompletingAdapter(
         orch, _response(_tool_use("t1", "view_summary", {})))
     orch._adapter_for_role = lambda role: adapter
@@ -157,11 +157,11 @@ def test_a_failing_wire_log_leaves_an_extractor_run_complete(
 
 
 def test_a_failing_wire_log_leaves_a_review_run_complete(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     """The reviewer's calls are written by the same guard: a fault on a review
     turn's entry is not a verdict on the extraction."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, review_model=REVIEWER)
+    orch = _orch(config_dir, paper_minimal_dir, out, review_model=REVIEWER)
 
     def _extractor():
         orch.extraction_record.mark_complete()
@@ -185,13 +185,13 @@ def test_a_failing_wire_log_leaves_a_review_run_complete(
 # ---------------------------------------------------------------------------
 
 def test_a_refused_calls_entry_is_written_before_its_spend_is_priced(
-        config_dir, bundle_minimal_dir, tmp_path, monkeypatch):
+        config_dir, paper_minimal_dir, tmp_path, monkeypatch):
     """`_accumulate_usage` prices the call, and pricing is fallible: an
     unknown model id, a routed receipt that will not read. The wire entry is
     the record of a call that reached the provider, so it is written first and
     survives that."""
     out = tmp_path / "runs"
-    orch = _orch(config_dir, bundle_minimal_dir, out, extractor_model=ROUTED)
+    orch = _orch(config_dir, paper_minimal_dir, out, extractor_model=ROUTED)
     exc = ProviderRouteMismatch(
         "routed response was served by 'Novita', not the pinned ('Z.AI',)")
     exc.response = NormalisedResponse(
@@ -221,12 +221,12 @@ def test_a_refused_calls_entry_is_written_before_its_spend_is_priced(
 # ---------------------------------------------------------------------------
 
 def test_an_unreadable_diagnostics_level_is_not_swallowed(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """`validate_diagnostics` exists so an unknown level can never reach a run
     and quietly behave like the default. Swallowed here it would do the
     opposite: every call of the run unlogged, and the level that asked for the
     wire log never questioned."""
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
     orch.session.meta["diagnostics"] = "verbose"
 
     with pytest.raises(SessionError, match="Unknown diagnostics level"):
@@ -235,12 +235,12 @@ def test_an_unreadable_diagnostics_level_is_not_swallowed(
 
 
 def test_a_shape_the_entry_cannot_be_composed_from_is_not_swallowed(
-        config_dir, bundle_minimal_dir, tmp_path):
+        config_dir, paper_minimal_dir, tmp_path):
     """A call handed a request that is not a request is a bug in the caller,
     and it holds for every call that caller makes. Swallowed, it leaves an
     `api_calls.jsonl` that was never created — at `--diagnostics full` the
     reading of a run that made no calls — with nothing anywhere saying why."""
-    orch = _orch(config_dir, bundle_minimal_dir, tmp_path / "runs")
+    orch = _orch(config_dir, paper_minimal_dir, tmp_path / "runs")
 
     with pytest.raises(TypeError):
         orch._log_api_call_guarded("extractor", None, {})
