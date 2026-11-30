@@ -246,3 +246,28 @@ class TestEveryRoleShownASectionIsBriefedOnIt:
         text = files("meltiro").joinpath(
             "engine_prompts/checker.md").read_text(encoding="utf-8")
         assert "a quote may come from a supplement's text" in text
+
+
+class TestAWindowAtASupplementsBoundary:
+    TEXT = ("The article.\n\n--- SUPPLEMENT sup1: First ---\nOne.\n\n"
+            "--- SUPPLEMENT sup2: Second ---\nTwo words here.")
+
+    def _opening(self, offset):
+        from meltiro.checker_prompts import _supplement_opening
+        return _supplement_opening(self.TEXT, offset)
+
+    def test_inside_the_article_there_is_none(self):
+        assert self._opening(3) is None
+
+    def test_a_window_starting_inside_the_opening_line_names_it(self):
+        at = self.TEXT.index("--- SUPPLEMENT sup2")
+        assert self._opening(at + 5) == "--- SUPPLEMENT sup2: Second ---"
+
+    def test_a_window_holding_the_whole_line_needs_no_label(self):
+        assert self._opening(self.TEXT.index("--- SUPPLEMENT sup2")) is None
+
+    def test_a_window_after_it_names_it(self):
+        assert self._opening(self.TEXT.index("words")) == \
+            "--- SUPPLEMENT sup2: Second ---"
+        assert self._opening(self.TEXT.index("One.")) == \
+            "--- SUPPLEMENT sup1: First ---"

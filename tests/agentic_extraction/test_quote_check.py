@@ -1084,3 +1084,47 @@ class TestTheRenditionsEncodingsAreRead:
         paper = ("<table>\n<tbody>\n<tr><td>A</td><td>139 (23.6)</td>"
                  "<td>B</td></tr>\n</tbody>\n</table>\n")
         assert suggest_nearest_text("139 (23.6%)", paper) == "139 (23.6)"
+
+
+class TestATableCellIsQuotedWithoutItsInlineTags:
+    """A cell's inline tags are read on both sides, as the extractor's
+    briefing tells it to quote: emphasis drops away, a line break is a space,
+    and a superscript or subscript is marked, so a raised `-5` never passes
+    for a range."""
+
+    PAPER = ("<table>\n<tbody>\n<tr><td>3.49 × 10<sup>−5</sup></td>"
+             "<td><em>N</em> = 12<br/>(4%)</td><td>H<sub>2</sub>O</td></tr>\n"
+             "</tbody>\n</table>\n")
+
+    @pytest.mark.parametrize("quote", [
+        "3.49 × 10^−5", "3.49 × 10^-5", "N = 12 (4%)", "H_2O",
+        "3.49 × 10<sup>−5</sup>",
+    ])
+    def test_the_cell_as_a_reader_reads_it_matches(self, quote):
+        assert find_quote(quote, self.PAPER), quote
+
+    @pytest.mark.parametrize("quote", ["3.49 × 10−5", "3.49 × 10-5", "H2O"])
+    def test_a_superscript_read_as_plain_text_does_not(self, quote):
+        assert not find_quote(quote, self.PAPER), quote
+
+    def test_the_suggestion_reads_the_cell_the_same_way(self):
+        assert suggest_nearest_text("N = 12 (5%)", self.PAPER) == \
+            "N = 12 (4%)"
+
+    def test_the_briefing_says_so(self):
+        from importlib.resources import files
+
+        text = files("meltiro").joinpath(
+            "engine_prompts/extractor.md").read_text(encoding="utf-8")
+        assert "is quoted `10^-5`" in text
+
+
+class TestASpanEndsAfterAWholeEncoding:
+    @pytest.mark.parametrize("paper,quote,span", [
+        ("a cost of 3 &lt; 4 &amp; more", "3 < 4 &", "3 &lt; 4 &amp;"),
+        ("the range \\[1\\] here", "range [1]", "range \\[1\\]"),
+        ("<td>10<sup>2</sup></td>", "10^", "10<sup>"),
+    ])
+    def test_it(self, paper, quote, span):
+        match = locate_quote(quote, paper)
+        assert paper[match.start:match.end] == span

@@ -11,11 +11,14 @@ tolerance. Fuzzy scoring appears in exactly one place and never accepts
 anything: `suggest_nearest_text` uses it to show a model what the paper says
 at the point it was aiming for, so a near miss can be corrected.
 
-The paper text is markdown (alteksto's rendition), and two of its spellings
-are encodings of a literal character rather than markup: a backslash escape
-(`\[95% CI\]`, `\$12,000`) and, inside an HTML table, a character reference
-(`p &lt; 0.05`). Both sides are read before matching (`markdown_reading`), so
-a quote matches whether it copies the encoding or the character it encodes.
+The paper text is markdown (alteksto's rendition), and three of its spellings
+are read before matching, on both sides (`markdown_reading`): a backslash
+escape (`\[95% CI\]`, `\$12,000`) and a character reference (`p &lt; 0.05`)
+are the character they encode; and the inline tags a table cell uses are read
+as a reader reads them, `<em>` and `<strong>` as nothing, `<br>` as a space,
+and a superscript or subscript as `^` or `_` before it (`10<sup>-5</sup>` is
+`10^-5`), so the cell's text is quotable without its HTML and a raised `-5`
+never passes for a range.
 
 Markup is NOT normalised away. Where the rendition writes an italicised
 statistic as `*N* = 1,227`, that is the quote that passes; the reader-facing
@@ -84,11 +87,14 @@ SMART_QUOTE_MAP = str.maketrans({
     "−": "-",  # minus sign
 })
 
-# A markdown backslash escape of ASCII punctuation (CommonMark), and an HTML
-# character reference. Each encodes one literal character.
+# A markdown backslash escape of ASCII punctuation (CommonMark), an inline
+# tag of a table cell (alteksto's rendition writes no attributes on these),
+# and an HTML character reference.
 _ENCODED_CHARACTER = re.compile(
     r"\\([!-/:-@\[-`{-~])"
+    r"|<(/?(?:em|strong|sup|sub)|br\s*/?)>"
     r"|&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+_TAG_READING = {"sup": "^", "sub": "_", "br": " "}
 
 # An HTML tag, whole or cut off at the end of a span, for keeping table markup
 # out of a suggestion.
@@ -190,15 +196,19 @@ _BRACKET_INTERPOLATION = re.compile(r"\s*\[[^\[\]]*\]")
 
 
 def _decoded(match):
-    return match.group(1) if match.group(1) else html.unescape(match.group(0))
+    if match.group(1):
+        return match.group(1)
+    if match.group(2):
+        tag = match.group(2).rstrip("/ ").strip()
+        return _TAG_READING.get(tag, "")
+    return html.unescape(match.group(0))
 
 
 def markdown_reading(text, index_map=None):
-    """`text` with every backslash escape and character reference replaced
-    by the character it encodes, and `index_map` kept in step (each decoded
-    character maps to the start of its encoding). An unknown reference is
-    left as written."""
-    if not text or ("\\" not in text and "&" not in text):
+    """`text` read as the module docstring says, with `index_map` kept in
+    step (each character read maps to the start of what it was read from).
+    An unknown reference is left as written."""
+    if not text or ("\\" not in text and "&" not in text and "<" not in text):
         return text, index_map
     parts, out_map, pos = [], [] if index_map is not None else None, 0
     for match in _ENCODED_CHARACTER.finditer(text):
@@ -563,19 +573,26 @@ def _paper_haystacks(paper_text):
                            _normalised_pair(False), _normalised_pair(True))
 
 
-def _source_span(index_map, start, length):
+def _source_span(index_map, start, length, paper_text):
     """Translate a hit in a transformed haystack back to a span in the
     original paper text.
 
-    Returns `(start, end)` as offsets into the paper text passed to
-    `locate_quote`, or `(None, None)` when the map is unavailable. `end` is
-    one past the source character the last matched character came from, so
-    whitespace that normalisation collapsed at the end of the match sits
-    outside the span.
+    Returns `(start, end)` as offsets into `paper_text`, or `(None, None)`
+    when the map is unavailable. `end` is one past the source character the
+    last matched character came from, so whitespace that normalisation
+    collapsed at the end of the match sits outside the span; where that
+    character was read from an escape, a reference or a tag
+    (`markdown_reading`), the span ends after the whole of it.
     """
     if index_map is None or length <= 0:
         return (None, None)
-    return (index_map[start], index_map[start + length - 1] + 1)
+    end = index_map[start + length - 1] + 1
+    for match in _ENCODED_CHARACTER.finditer(
+            paper_text, max(0, end - 1), end + 40):
+        if match.start() == end - 1:
+            end = match.end()
+        break
+    return (index_map[start], end)
 
 
 # Quote fragment separator: the standard academic elision marker.
@@ -689,16 +706,16 @@ def _locate_one_fragment(fragment, paper_text, min_start=None):
     # Tier 1: direct substring.
     at = _find_from(haystacks.plain, fragment, min_start)
     if at >= 0:
-        return _source_span(
-            haystacks.plain.index_map, at, len(fragment)) + ("direct",)
+        return _source_span(haystacks.plain.index_map, at, len(fragment),
+                            paper_text) + ("direct",)
 
     # Tier 2: tolerant, academic-quote conventions.
     for needle in _tolerant_needles(fragment):
         for haystack in haystacks.tolerant:
             at = _find_from(haystack, needle, min_start)
             if at >= 0:
-                return _source_span(
-                    haystack.index_map, at, len(needle)) + ("tolerant",)
+                return _source_span(haystack.index_map, at, len(needle),
+                                    paper_text) + ("tolerant",)
 
     # Tiers 3 and 4: normalisation fallback, case preserved and then folded.
     # The log says which, because the two point at different culprits: the
@@ -720,8 +737,8 @@ def _locate_one_fragment(fragment, paper_text, min_start=None):
                     "Quote fragment matched via %s fallback (%s): %r",
                     tier, note, fragment[:80],
                 )
-                return _source_span(
-                    haystack.index_map, at, len(needle)) + (tier,)
+                return _source_span(haystack.index_map, at, len(needle),
+                                    paper_text) + (tier,)
     return None
 
 
@@ -1101,7 +1118,8 @@ def suggest_nearest_text(quote, paper_text):
 
     start = best[0]
     length = len(haystack.text[start:start + len(needle)])
-    span_start, span_end = _source_span(haystack.index_map, start, length)
+    span_start, span_end = _source_span(
+        haystack.index_map, start, length, paper_text)
     if span_start is None or span_end <= span_start:
         return None
 
@@ -1109,7 +1127,7 @@ def suggest_nearest_text(quote, paper_text):
         paper_text, span_start, span_end)
     # As a reader reads it: encodings decoded, and table markup left out,
     # since a quote never spans a cell boundary.
-    shown = _read(_HTML_TAG.sub(" ", paper_text[span_start:span_end]))
+    shown = _HTML_TAG.sub(" ", _read(paper_text[span_start:span_end]))
     shown = WHITESPACE_RUN_PATTERN.sub(" ", shown).strip()
     if not shown:
         return None

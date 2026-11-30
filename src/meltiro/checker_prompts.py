@@ -451,13 +451,16 @@ def _context_entry_label(quote_index, quote_count, passage_index,
 
 
 def _supplement_opening(paper_text, offset):
-    """The line opening the supplement `offset` falls in, when that line is
-    above `offset`, so a window into a supplement names its document. None
-    for the article. (`Paper.quote_text` puts each supplement's text under
-    that line; a paper that spells one is refused at load.)"""
+    """The line opening the supplement `offset` falls in, when the window
+    starting at `offset` does not hold that whole line, so a window into a
+    supplement names its document. None for the article. (`Paper.quote_text`
+    puts each supplement's text under that line; a paper that spells one is
+    refused at load.)"""
     marker = "\n--- SUPPLEMENT "
-    at = paper_text.rfind(marker, 0, offset)
-    if at < 0:
+    line_start = paper_text.rfind("\n", 0, offset) + 1
+    # The opening line itself counts when `offset` falls inside it.
+    at = paper_text.rfind(marker, 0, max(line_start - 1, 0) + len(marker))
+    if at < 0 or at + 1 >= offset:
         return None
     end = paper_text.find("\n", at + 1)
     return paper_text[at + 1:end if end >= 0 else len(paper_text)]
